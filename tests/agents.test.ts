@@ -197,7 +197,7 @@ describe('yaşayan köylüler (M9)', () => {
   });
   it('hasat tarla kenarında birikir, köylüler ambara taşır (M9 aşama 5)', () => {
     const s = createInitialState(23);
-    play(s, 6); // Eylül başı: hasat ayı
+    play(s, 15); // İkinci haziran: martta ekilen sebzelerin hasadı
     const fields = new Set(s.buildings.filter((b) => b.field).map((b) => b.id));
     expect(fields.size).toBeGreaterThan(0);
     const wheatBefore = s.resources.wheat + s.resources.vegetable;

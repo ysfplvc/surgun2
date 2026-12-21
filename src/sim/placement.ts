@@ -133,8 +133,7 @@ export function blockingGrid(state: GameState): Int32Array {
 export function isWalkable(map: WorldMap, grids: Grids, x: number, y: number): boolean {
   if (!inBounds(x, y)) return false;
   const i = tileIndex(x, y);
-  if (grids.road[i]) return true;
-  return map.terrain[i] === TERRAIN.grass && grids.blocking[i] === 0;
+  return grids.blocking[i] === 0 && (!!grids.road[i] || map.terrain[i] === TERRAIN.grass);
 }
 
 export function buildingAt(state: GameState, x: number, y: number): Building | undefined {

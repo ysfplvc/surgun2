@@ -29,14 +29,19 @@ export const CROPS: Record<CropId, CropDef> = {
 export const SOW_WORK_PER_TILE = 0.5;
 export const HARVEST_WORK_PER_TILE = 1.0;
 
-/**
- * Tarım takvimi (ay indeksleri, 0 = Mart):
- *  - Ekim penceresi: Mart–Nisan. Mayıs başında ekilmemiş karolar o yıl boş kalır.
- *  - Ekinler Eylül başında olgunlaşır.
- *  - Hasat penceresi: Eylül–Ekim. Kasım başında hasat edilmemiş ürün çürür.
- */
-export const SOW_MONTHS: readonly number[] = [0, 1];
-export const GROWTH_START_MONTH = 2;
-export const RIPE_MONTH = 6;
-export const HARVEST_MONTHS: readonly number[] = [6, 7];
-export const ROT_MONTH = 8;
+// Yıl Mart (0) ile başlar. Kış ekimi yıl sınırında silinmez.
+const grain = { sow: 9, sprout: 0, ripe: 6, end: 8 };
+const greens = { sow: 0, sprout: 1, ripe: 3, end: 6 };
+export function cropCalendar(crop: CropId) {
+  return crop === 'vegetable' ? greens : grain;
+}
+
+export function sowingMonth(crop: CropId, month: number) {
+  const { sow, sprout } = cropCalendar(crop);
+  return month >= sow && month < (sprout || 12);
+}
+
+export function harvestMonth(crop: CropId, month: number) {
+  const { ripe, end } = cropCalendar(crop);
+  return month >= ripe && month < end;
+}

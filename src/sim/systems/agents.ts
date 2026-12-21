@@ -33,12 +33,11 @@ import {
   WHEELBARROW,
   HAULER,
   PILE_LOADS,
-  FIELD_PILE_LOADS,
 } from '../../data/agents';
 import { BUILDINGS, type BuildingType } from '../../data/buildings';
 import { TICKS_PER_DAY } from '../../data/calendar';
 import { JOBS } from '../../data/jobs';
-import { CROPS, HARVEST_WORK_PER_TILE, SOW_MONTHS } from '../../data/crops';
+import { CROPS, HARVEST_WORK_PER_TILE } from '../../data/crops';
 import { ANIMALS } from '../../data/livestock';
 import { herdSize } from './livestock';
 import { TERRAIN } from '../../data/map';
@@ -59,12 +58,12 @@ import { cancelSiteTrip, isSite, siteDelivered, siteReserve, siteTarget } from '
 import { canHelp, canWork } from './workforce';
 import { coveredHomes, servicesFor, staffedBuildings } from './services';
 import { equip, needsItem } from './wear';
-import { workField, yieldPerTile } from './farming';
-import { beforeHarvest, fieldIndex, fieldRows } from '../field-rows';
+import { fieldCapacity, workField, yieldPerTile } from './farming';
+import { fieldTask, fieldIndex, fieldRows, pileTile, plotLeft } from '../field-rows';
 import { HERB_RADIUS, ORDER_LOGS_PER_TREE, ORDER_WORK_TICKS, WILD, WILD_GATHER_RADIUS } from '../../data/wild';
 import { ripeSpotNear, takeWild, wildKindAt, wildLeft, wildState } from '../wild';
 import { clearTile, hasSapling, hasTree, nearBuilding } from '../trees';
-import { FORESTER_RADIUS } from '../../data/economy';
+import { FIELD_TILES_PER_WORKER, FORESTER_RADIUS } from '../../data/economy';
 import { huntableHerdsNear } from '../wildlife';
 
 /**
@@ -206,13 +205,25 @@ function credit(state: GameState, c: Citizen, a: Agent): void {
     b.shift = (b.shift ?? 0) + a.eff! * tiredness(c) * (job?.type === 'builder_hut' ? BUILDER_EFFICIENCY : 1);
     return;
   }
+  if (l.fieldTask && l.place !== c.jobBuildingId) { a.until = state.tick + 1; return; }
   if (l.place !== c.jobBuildingId || (l.kind !== 'work' && l.kind !== 'hunt') || l.carry || !b.complete) return;
   if (b.field) {
     // Hasat için yığın toplamaya gelenler ve henüz sıraya ulaşmayanlar sayılmaz.
     if (l.act !== 'dig' || state.tick - a.arrive < 3) return;
     const month = dateFromTick(state.tick).month;
-    if (b.field.stage !== 'ripe' && !(b.field.stage === 'fallow' && SOW_MONTHS.includes(month))) return;
-    const i = fieldRows(b)[fieldIndex(b)];
+    const task = fieldTask(b.field, month);
+    if (!task || (l.fieldTask && l.fieldTask !== task) || c.illness || c.nourishment < STARVING_THRESHOLD) {
+      a.until = state.tick + 1;
+      return;
+    }
+    if (task === 'tend') return;
+    l.fieldTask = task;
+    const plot = l.plot ??= freePlot(state, b, a, task === 'cut');
+    if (plot < 0 || plotLeft(b, plot, task === 'cut') <= 1e-8) {
+      a.until = state.tick + 1;
+      return;
+    }
+    const i = fieldRows(b)[fieldIndex(b, plot)];
     if (i === undefined) return;
     const x = i % mapSize(),
       y = Math.floor(i / mapSize());
@@ -230,7 +241,8 @@ function credit(state: GameState, c: Citizen, a: Agent): void {
       l.to = { x, y, b: b.id };
     }
     // Verim artık günlük ortalamadan gelmez. Sadece aktif tarla işine hız verilir.
-    workField(state, b, month, (a.eff! * tiredness(c) * 1.8) / TICKS_PER_DAY);
+    workField(state, b, month, (a.eff! * tiredness(c) * 1.8) / TICKS_PER_DAY, plot);
+    if (fieldTask(b.field, month) !== task || plotLeft(b, plot, task === 'cut') <= 1e-8) a.until = state.tick + 1;
     return;
   }
   b.shift = (b.shift ?? 0) + a.eff! * tiredness(c);
@@ -284,6 +296,8 @@ function updateEnergy(state: GameState, c: Citizen, a: Agent): void {
     let d: number = ENERGY.idle;
     if (l && t < a.arrive) d = l.carry ? ENERGY.carry : ENERGY.walk;
     else if (l && l.place !== null && (l.kind === 'work' || l.kind === 'hunt' || l.kind === 'site')) d = ENERGY.work;
+    if (l?.kind === 'work' && l.act === 'dig' && t >= a.arrive && l.fieldTask)
+      d *= l.fieldTask === 'tend' ? 0.7 : 0.4;
     e -= d * drainFactor(state, c);
   }
   c.energy = Math.min(ENERGY.max, Math.max(0, e));
@@ -495,14 +509,6 @@ function nextLeg(state: GameState, c: Citizen, a: Agent): void {
   }
   if (a.queue.length === 0) a.queue = plan(state, c, a);
   const leg = a.queue.shift()!;
-  if (leg.act === 'dig' && leg.place !== null) {
-    const field = context(state).byId.get(leg.place);
-    if (field?.field) {
-      const liningUp = field.field.stage === 'growing' && beforeHarvest(state.tick);
-      const i = fieldRows(field)[liningUp ? 0 : fieldIndex(field)];
-      if (i !== undefined) leg.to = { x: i % mapSize(), y: Math.floor(i / mapSize()), b: field.id };
-    }
-  }
   a.n++;
   // Çapalar arası rota: süre, patika izi ve el arabasının yolda geçen payı için.
   const fa = a.from.x === leg.to.x && a.from.y === leg.to.y ? null : anchor(state, a.from);
@@ -528,6 +534,7 @@ function nextLeg(state: GameState, c: Citizen, a: Agent): void {
       leg.kind = 'idle';
       leg.act = null;
     }
+    if (leg.fieldTask) leg.stay = STAY.drop.base;
     leg.to = a.from;
     leg.hide = false;
     leg.place = null;
@@ -659,14 +666,41 @@ function plan(state: GameState, c: Citizen, a: Agent): AgentLeg[] {
   if (shopping) return shopping;
   if (job && job.complete && able) {
     if (tired) return goRest();
-    // Kışın tarlada iş yok: çiftçiler inşaata taşır.
-    if (ctx.winter && (job.type === 'field' || job.type === 'orchard') && ctx.sites.length > 0) {
+    if (job.field) {
+      const task = fieldTask(job.field, dateFromTick(state.tick).month);
+      if ((task === 'sow' || task === 'cut') && !c.illness && c.nourishment >= STARVING_THRESHOLD) {
+        const plot = freePlot(state, job, a, task === 'cut');
+        if (plot >= 0) {
+          const tile = fieldRows(job)[fieldIndex(job, plot)]!;
+          const to = { x: tile % mapSize(), y: Math.floor(tile / mapSize()), b: job.id };
+          // Bir vardiya en çok 16 karo. Normal bitişi credit belirler, hastalıkta yeniden planla.
+          const work = leg('work', to, 24 * TICKS_PER_DAY, { act: 'dig', place: job.id });
+          work.plot = plot;
+          work.fieldTask = task;
+          return [work, rest];
+        }
+      }
+      // Hasatçıyı biçme sırasında depoya gönderme. Önce boşta kalanlar taşır.
+      if (task !== 'cut' || job.field.harvestedTiles >= job.field.sownTiles) {
+        const trip = fieldDelivery(state, c, a, job);
+        if (trip) return trip;
+      }
+      if (task === 'tend') return workChain(state, c, a, job);
+      if (ctx.sites.length) return buildChain(state, c, a, pickSite(state, c, a));
+      return choreChain(state, c, a, home);
+    }
+    if (ctx.winter && job.type === 'orchard' && ctx.sites.length > 0) {
       return buildChain(state, c, a, pickSite(state, c, a));
     }
     return workChain(state, c, a, job);
   }
   if (able) {
     if (tired) return goRest();
+    // Yardımcı yalnızca tarla kenarından yük alır, ekim veya biçme yapmaz.
+    for (const b of ctx.byId.values()) if (b.field && b.complete && b.pile) {
+      const trip = fieldDelivery(state, c, a, b);
+      if (trip) return trip;
+    }
     // Boştaki işçi inşaata gider: depodan malzeme al, şantiyeye taşı, çekiç salla.
     if (ctx.sites.length > 0) {
       return buildChain(state, c, a, pickSite(state, c, a));
@@ -720,6 +754,34 @@ function nearestHealer(state: GameState, from: AgentPoint): Building | null {
   return best;
 }
 
+/** Devam eden yolculuk da bir bölümü ayırır. Yarım kalan işi bir sonraki çiftçi devralır. */
+function freePlot(state: GameState, b: Building, self: Agent, harvest: boolean) {
+  const count = Math.ceil(fieldRows(b).length / FIELD_TILES_PER_WORKER);
+  outer: for (let i = 0; i < count; i++) {
+    if (plotLeft(b, i, harvest) <= 1e-8) continue;
+    for (const c of state.citizens) {
+      const a = c.agent;
+      if (a && a !== self && c.jobBuildingId === b.id && a.leg?.place === b.id && a.leg.plot === i &&
+          a.leg.fieldTask === (harvest ? 'cut' : 'sow') && a.until > state.tick) continue outer;
+    }
+    return i;
+  }
+  return -1;
+}
+
+function fieldDelivery(state: GameState, c: Citizen, a: Agent, job: Building) {
+  const top = topPile(job);
+  if (!top) return null;
+  const load = loadOf(top.res);
+  const available = top.n - pendingCollect(state, job, a) * load;
+  if (available < (job.field?.stage === 'ripe' ? load * HAUL_FILL : 1e-6)) return null;
+  const i = pileTile(job);
+  const point = { x: i % mapSize(), y: Math.floor(i / mapSize()), b: job.id };
+  const store = nearestStore(state, point, top.res, b => storeRoom(b, top.res) > 0);
+  if (!store) return null;
+  return haulTrip(state, c, a, job, point, carryOf(top.res), top.res, 0, store);
+}
+
 function workChain(state: GameState, c: Citizen, a: Agent, job: Building): AgentLeg[] {
   const ctx = context(state);
   const door = doorPoint(state, job);
@@ -771,9 +833,9 @@ function workChain(state: GameState, c: Citizen, a: Agent, job: Building): Agent
     case 'fishing_dock':
       return produce(leg('work', door, stay(state, c, a, STAY.fish, 14), { act: 'fish', place }), 'basket');
     case 'field': {
-      // Hasatta ürün tarla kenarında birikir; çiftçi ambara taşır (M9 aşama 5).
       const work = leg('work', fieldSpot(job, pick), shift, { act: 'dig', place });
-      return producesGoods(job) ? produce(work, 'sack') : [work];
+      work.fieldTask = 'tend';
+      return [work];
     }
     case 'orchard':
       return produce(leg('work', door, shift, { act: 'gather', place }), 'basket');
@@ -863,7 +925,7 @@ function pickPile(state: GameState, c: Citizen, a: Agent): { b: Building; res: R
   const ctx = context(state);
   const top: { b: Building; res: ResourceId; n: number }[] = [];
   for (const b of ctx.byId.values()) {
-    if (!b.pile || !b.complete) continue;
+    if (!b.pile || !b.complete || b.field) continue;
     const p = topPile(b);
     // İşçisi kalmamış binanın yığını azsa da taşınır (yoksa sonsuza dek orada bekler).
     const min = b.desiredWorkers > 0 ? LABORER_PILE_LOAD * loadOf(p?.res ?? 'logs') : 1;
@@ -877,10 +939,14 @@ function pickPile(state: GameState, c: Citizen, a: Agent): { b: Building; res: R
 }
 
 /** Bir taşıma seferi: kapıda yığından al, depoya götür. */
-function haulTrip(state: GameState, c: Citizen, a: Agent, job: Building, door: AgentPoint, carry: Carry, res: ResourceId, k: number): AgentLeg[] {
+function haulTrip(state: GameState, c: Citizen, a: Agent, job: Building, door: AgentPoint, carry: Carry, res: ResourceId, k: number, store?: AgentPoint): AgentLeg[] {
+  if (job.field) {
+    const tile = pileTile(job);
+    door = { x: tile % mapSize(), y: Math.floor(tile / mapSize()), b: job.id };
+  }
   return [
     { ...leg('work', door, 1, { place: job.id, effect: 'collect' }), res, target: job.id },
-    leg('store', storeFor(state, door, res), stay(state, c, a, STAY.store, 40 + k), { carry, effect: 'deliver' }),
+    leg('store', store ?? storeFor(state, door, res), stay(state, c, a, STAY.store, 40 + k), { carry, effect: 'deliver' }),
   ];
 }
 
@@ -1031,7 +1097,7 @@ function pendingCollect(state: GameState, b: Building, skip?: Agent): number {
 
 /** Yığının alabileceği en çok ürün (dolunca üretim durur). */
 export function pileCapacity(job: Building, res: ResourceId): number {
-  return job.field ? FIELD_PILE_LOADS * CARRY_LOAD_FOOD : PILE_LOADS * loadOf(res);
+  return job.field ? fieldCapacity(job) : PILE_LOADS * loadOf(res);
 }
 
 /**

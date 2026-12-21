@@ -85,11 +85,12 @@ describe('tarım takvimi (GDD 8)', () => {
     return { s, field };
   }
 
-  it('iki çiftçi Mart–Nisan\'da tarlayı eker, Eylül–Ekim\'de hasat eder', () => {
+  it('iki çiftçi kışın tarlayı eker, Eylül–Ekim\'de hasat eder', () => {
     const { s, field } = farmState(2);
-    runTicks(s, 2 * TICKS_PER_MONTH);
+    s.tick = 9 * TICKS_PER_MONTH;
+    runTicks(s, 3 * TICKS_PER_MONTH);
     expect(field.field!.sownTiles).toBeCloseTo(fieldTiles(field));
-    runTicks(s, 4 * TICKS_PER_MONTH - 1); // 31 Ağustos'un son adımı
+    runTicks(s, 6 * TICKS_PER_MONTH - 1); // 31 Ağustos'un son adımı
     expect(field.field!.stage).toBe('growing');
     // Köylüler buğdaydan önce sebze yesin ki hasat ölçümü bozulmasın.
     s.resources.vegetable = 1500;
@@ -105,8 +106,10 @@ describe('tarım takvimi (GDD 8)', () => {
     expect(s.stats.cropsLost).toBe(0);
   });
 
-  it('tek çiftçi hasadı yetiştiremez: kalan ürün Kasım\'da çürür', () => {
-    const { s } = farmState(1);
+  it('çiftçisiz kalan buğday Kasım\'da çürür', () => {
+    const { s, field } = farmState(0);
+    field.field!.sownTiles = fieldTiles(field);
+    field.field!.stage = 'growing';
     runTicks(s, 9 * TICKS_PER_MONTH + TICKS_PER_DAY);
     expect(s.stats.cropsLost).toBeGreaterThan(0);
   });

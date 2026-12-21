@@ -128,10 +128,7 @@ export const PANTRY_FALLBACK = 1;
 
 // ---------- Aşama 5: hasat ve sürü ürünü taşınır ----------
 
-/**
- * Tarlada hasat edilen ürün bu kadar yüke kadar tarla kenarında birikir; dolunca hasat durur
- * (taşıyan yoksa ya da ambar doluysa). Bir tarla 8×8 karoda ~12 yük ürün verir.
- */
+/** Küçük tarlalar için asgari depolama. Büyük tarlalarda en az bir tam hasat sığar. */
 export const FIELD_PILE_LOADS = 4;
 
 // ---------- M10 aşama 1: enerji (GDD 7.8) ----------

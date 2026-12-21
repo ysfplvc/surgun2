@@ -170,7 +170,7 @@ function search(map: WorldMap, grids: Grids, from: Tile, to: Tile, maxExpanded: 
         const ny = cy + dy;
         if (!inBounds(nx, ny)) continue;
         const ni = tileIndex(nx, ny);
-        if (ni !== goal && !isWalkable(map, grids, nx, ny)) continue;
+        if (grids.blocking[ni] || (ni !== goal && !isWalkable(map, grids, nx, ny))) continue;
         // Çaprazda köşe kesme yok: iki yan karo da açık olmalı.
         if (dx !== 0 && dy !== 0 && (!isWalkable(map, grids, cx + dx, cy) || !isWalkable(map, grids, cx, cy + dy))) {
           continue;

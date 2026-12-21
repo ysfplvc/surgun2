@@ -716,9 +716,9 @@ export class BuildingCard {
         f.stage === 'fallow'
           ? f.sownTiles > 0
             ? t('card.field.sowing', { percent: percent(f.sownTiles) })
-            : t('card.field.fallow')
+            : t(f.crop === 'vegetable' ? 'card.field.fallowVeg' : 'card.field.fallow')
           : f.stage === 'growing'
-            ? t('card.field.growing', { percent: percent(f.sownTiles) })
+            ? t(f.crop === 'vegetable' ? 'card.field.growingVeg' : 'card.field.growing', { percent: percent(f.sownTiles) })
             : t('card.field.ripe', { percent: Math.round((f.harvestedTiles / Math.max(1, f.sownTiles)) * 100) });
       const items: DetailItem[] = [
         {

@@ -1,3 +1,4 @@
+import { TICKS_PER_MONTH } from '../data/calendar';
 import { newProgress } from '../sim/setup';
 import { RESOURCE_IDS } from '../data/resources';
 import type { GameState } from '../sim/state';
@@ -71,7 +72,10 @@ export function deserialize(json: string): GameState {
     c.schooling ??= 0;
     c.educated ??= false;
   }
+  const month = Math.floor(result.tick / TICKS_PER_MONTH) % 12;
   for (const bld of result.buildings) {
+    const f = bld.field;
+    if (f?.crop === 'vegetable' && f.stage === 'ripe' && !f.sownByPlot && month >= 6 && month < 8) f.legacyAutumn = true;
     bld.herd ??= null;
     bld.upgrade ??= null;
   }

@@ -1,6 +1,6 @@
 import { BUILDINGS, type BuildingType } from '../data/buildings';
 import { TICKS_PER_DAY, TICKS_PER_YEAR } from '../data/calendar';
-import { HARVEST_MONTHS, HARVEST_WORK_PER_TILE, ROT_MONTH, SOW_MONTHS, SOW_WORK_PER_TILE } from '../data/crops';
+import { cropCalendar, sowingMonth, harvestMonth, HARVEST_WORK_PER_TILE, SOW_WORK_PER_TILE } from '../data/crops';
 import { JOBS } from '../data/jobs';
 import { FORESTER_RADIUS } from '../data/economy';
 import {
@@ -144,18 +144,16 @@ function decide(state: GameState, p: BotParams): void {
   const hunters = Math.ceil(protein / 2);
   const fishers = protein - hunters;
 
+  // Kış ekimi gelecek Mart ayının ürünüdür. İlk bahar henüz kış görmedi.
+  const cropYear = Math.floor((state.tick + TICKS_PER_YEAR / 4) / TICKS_PER_YEAR);
+  state.buildings.filter(b => b.field).forEach((b, i) =>
+    setFieldCrop(state, b.id, cropYear && (i + cropYear) % 2 === 0 ? 'wheat' : 'vegetable'));
   staff(state, 'field', farmers, 2);
   // Ekim ve hasat zamanı işi kalan tarlalara yetecek kadar işçi (oyuncunun yapacağı gibi).
   if (p.adaptive) budget -= fieldSeason(state, farmers, budget);
   staff(state, 'gatherer_hut', gatherers);
   staff(state, 'fishing_dock', fishers);
   staff(state, 'hunter_cabin', hunters);
-  // Tarlaların yarısı sebze ekilsin (çeşitlilik); her yıl nöbetleşe değişir (toprak yorulmasın).
-  const year = Math.floor(state.tick / TICKS_PER_YEAR);
-  state.buildings
-    .filter((b) => b.field)
-    .forEach((b, i) => setFieldCrop(state, b.id, (i + year) % 2 === 0 ? 'wheat' : 'vegetable'));
-
   // ---------- Yakacak ve odun ----------
   // Bir kışın gerçek ihtiyacı (ev ısı çarpanı ve sert kış dahil) tahmin modülünden gelir.
   const f = forecast(state);
@@ -664,17 +662,17 @@ const FIELD_SEASON_EFFICIENCY = 0.7;
  */
 function fieldSeason(state: GameState, farmers: number, budget: number): number {
   const month = Math.floor((state.tick % TICKS_PER_YEAR) / (TICKS_PER_YEAR / 12));
-  const sowing = SOW_MONTHS.includes(month);
-  const harvest = HARVEST_MONTHS.includes(month);
-  if (!sowing && !harvest) return 0;
-  const lastMonth = sowing ? Math.max(...SOW_MONTHS) : ROT_MONTH - 1;
   const monthDays = TICKS_PER_YEAR / 12 / TICKS_PER_DAY;
   const dayOfMonth = Math.floor((state.tick % (TICKS_PER_YEAR / 12)) / TICKS_PER_DAY);
-  const daysLeft = Math.max(5, (lastMonth - month + 1) * monthDays - dayOfMonth);
   const fields = state.buildings.filter((b) => b.field && b.complete);
   const need = new Map<number, number>();
   for (const b of fields) {
     const f = b.field!;
+    const sowing = sowingMonth(f.crop, month);
+    if (!sowing && !harvestMonth(f.crop, month)) continue;
+    const cal = cropCalendar(f.crop);
+    const end = sowing ? (cal.sprout || 12) : cal.end;
+    const daysLeft = Math.max(5, (end - month) * monthDays - dayOfMonth);
     const work = sowing
       ? f.stage === 'fallow' ? (fieldTiles(b) - f.sownTiles) * SOW_WORK_PER_TILE : 0
       : f.stage !== 'fallow' ? (f.sownTiles - f.harvestedTiles) * HARVEST_WORK_PER_TILE : 0;

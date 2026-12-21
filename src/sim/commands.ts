@@ -194,6 +194,8 @@ export function paintField(state: GameState, a: Tile, b: Tile, remove: boolean):
       }
       const share = left.length / before.length;
       if (f.field) {
+        delete f.field.sownByPlot;
+        delete f.field.cutByPlot;
         f.field.sownTiles *= share;
         f.field.harvestedTiles *= share;
       }
@@ -221,6 +223,8 @@ export function paintField(state: GameState, a: Tile, b: Tile, remove: boolean):
   const target = findBuilding(state, plan.target)!;
   const tiles = [...buildingTiles(target), ...plan.tiles];
   const tf = target.field!;
+  delete tf.sownByPlot;
+  delete tf.cutByPlot;
   let soilSum = tf.soil * buildingTiles(target).length;
   let soilTiles = buildingTiles(target).length;
   for (const id of plan.merge) {

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { TICKS_PER_DAY, TICKS_PER_MONTH } from '../data/calendar';
-import { GROWTH_START_MONTH, RIPE_MONTH } from '../data/crops';
-import { fieldRows } from '../sim/field-rows';
+import { cropCalendar } from '../data/crops';
+import { FIELD_TILES_PER_WORKER as SIZE } from '../data/economy';
+import { fieldRows, plotProgress, pileTile } from '../sim/field-rows';
 import { buildingRect } from '../sim/placement';
 import { mapSize, type WorldMap } from '../sim/map';
 import type { GameState } from '../sim/state';
@@ -62,6 +63,8 @@ export class CropsView {
   private readonly shoots: CulledInstances[];
   private readonly ears: CulledInstances[];
   private readonly vegetables: CulledInstances;
+  private readonly bundles: CulledInstances;
+  private readonly baskets: CulledInstances;
   private readonly bark: CulledInstances;
   private readonly crowns: CulledInstances;
   private readonly blooms: CulledInstances;
@@ -106,6 +109,17 @@ export class CropsView {
         #include <project_vertex>`);
     };
     this.vegetables = batch(greens());
+    this.bundles = batch(coloredMerge([
+      {geo:GEO.log, color:0xb58533, s:[0.43,0.16,0.16], p:[0,0,0]},
+      {geo:GEO.log, color:0xe4b751, s:[0.41,0.09,0.104], p:[0.025,0.085,0]},
+      {geo:GEO.log, color:0x704125, s:[0.045,0.19,0.18], p:[0,0,0]},
+    ]), this.soil, 1024);
+    this.baskets = batch(coloredMerge([
+      {geo:GEO.cyl, color:0xa86b37, s:[0.28,0.19,0.28], p:[0,0,0]},
+      {geo:GEO.cyl, color:0x714528, s:[0.296,0.028,0.296], p:[0,0.15,0]},
+      {geo:GEO.ico, color:0x80aa40, s:[0.15,0.12,0.145], p:[-0.055,0.14,0.02]},
+      {geo:GEO.ico, color:0x88bd42, s:[0.13,0.13,0.15], p:[0.053,0.13,-0.03]},
+    ]), this.soil, 1024);
     this.bark = batch(tree.trunk, NATURE.bark, 1536, true);
     this.crowns = batch(tree.crown, NATURE.leaves, 1536, true);
     this.blooms = batch(fruit(true), this.leaf, 1536);
@@ -123,7 +137,10 @@ export class CropsView {
     let key = day + '|' + quality + '|' + wet + '|' + state.layoutVersion;
     for (const b of state.buildings) {
       const f = b.field;
-      if (f)
+      if (f) {
+        key += ':' + Math.ceil((b.pile?.vegetable ?? 0) / 80) + ':' + Math.ceil(((b.pile?.wheat ?? 0) + (b.pile?.barley ?? 0)) / 80);
+        if (f.sownByPlot) for (const p of f.sownByPlot) key += ',' + Math.ceil(2*p);
+        if (f.cutByPlot) for (const p of f.cutByPlot) key += '/' + Math.floor(2*p);
         key +=
           '|' +
           b.id +
@@ -137,7 +154,7 @@ export class CropsView {
           f.soil +
           ':' +
           b.burning;
-      else if (b.type === 'orchard') key += '|' + b.id + ':' + b.stock + ':' + b.burning;
+      } else if (b.type === 'orchard') key += '|' + b.id + ':' + b.stock + ':' + b.burning;
     }
     if (key === this.key) return;
     this.key = key;
@@ -165,31 +182,40 @@ export class CropsView {
       const f = b.field;
       if (!f || b.type !== 'field') continue;
       const tiles = fieldRows(b);
-      const remains = f.lastCrop !== null && f.stage === 'fallow' && month >= RIPE_MONTH && month < 9;
-      const growth =
-        f.stage === 'ripe'
-          ? 1
-          : f.stage === 'fallow'
-            ? 0.04
-            : 0.13 + 0.87 * THREE.MathUtils.smoothstep(month, GROWTH_START_MONTH, RIPE_MONTH);
+      if (b.pile && tiles.length) {
+        const tile = pileTile(b), x = tile % size, z = Math.floor(tile / size);
+        const veg = Math.ceil((b.pile.vegetable ?? 0) / 80);
+        const grain = Math.ceil(((b.pile.wheat ?? 0) + (b.pile.barley ?? 0)) / 80);
+        for (let i = 0; i < Math.min(6, veg + grain); i++) {
+          const batch = i < veg ? this.baskets : this.bundles;
+          this.m.makeTranslation(tileToWorldX(x + (i % 2 ? 0.72 : 0.28)), 0.08, tileToWorldZ(z + 0.18 + 0.31 * Math.floor(i/2)));
+          batch.add(x,z,this.m);
+        }
+      }
+      const cal = cropCalendar(f.crop);
+      const remains = f.lastCrop !== null && !f.sownTiles && f.stage === 'fallow' &&
+        month >= cropCalendar(f.lastCrop).ripe && month < 9;
+      const growth = f.stage === 'ripe' ? 1 : f.stage === 'fallow' ? 0 :
+        0.06 + 0.94 * THREE.MathUtils.smoothstep(month, cal.sprout, cal.ripe);
       const vegetable = (remains ? f.lastCrop : f.crop) === 'vegetable';
       const barley = f.crop === 'barley';
-      const ripe = THREE.MathUtils.smoothstep(growth, 0.68, 1);
+      const ripe = THREE.MathUtils.smoothstep(month, 3.5, 5.85);
       for (let k = 0; k < tiles.length; k++) {
         const i = tiles[k]!,
           x = i % size,
           y = Math.floor(i / size);
         for (let row = 0; row < 2; row++) {
-          const ordinal = k + row * 0.5;
-          if (!remains && ordinal >= f.sownTiles) continue;
-          const cut = remains || ordinal + 0.5 <= f.harvestedTiles;
+          const plot = Math.floor(k / SIZE);
+          const ordinal = (k % SIZE) + row * 0.5;
+          if (!remains && ordinal >= plotProgress(f, plot, false)) continue;
+          const cut = remains || ordinal + 0.5 <= plotProgress(f, plot, true);
           const px = tileToWorldX(x + 0.5),
             pz = tileToWorldZ(y + 0.25 + 0.5 * row);
           const vigor = 0.74 + 0.16 * f.soil + (0.1 * this.map.fertility[i]!) / 100;
           const variation = 0.925 + tileHash(i, row, 23) * 0.15;
           this.tint.setHex(0x805334).multiplyScalar((wet ? 0.72 : 1) * variation * (1.32 - vigor * 0.38));
           this.rows.add(x, y, this.m.makeTranslation(px, 0.027, pz), this.tint);
-          if (cut && vegetable) continue;
+          if ((!cut && !growth) || (cut && vegetable)) continue;
           const height = cut ? 0.16 : (0.15 + 0.85 * growth) * vigor * variation * (vegetable ? 1 : barley ? 0.73 : 0.82);
           const span = vegetable ? 0.54 + 0.46 * growth : 1;
           this.m.makeScale(span, height, span).setPosition(px + (variation - 1) * 0.43, 0.079, pz + (tileHash(i, row, 62) - 0.5) * 0.053);

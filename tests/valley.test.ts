@@ -6,7 +6,9 @@ import { createInitialState, FixedStepClock } from '../src/sim/simulation';
 import { stepAgents } from '../src/sim/systems/agents';
 import { buildingRect, doorTile, entranceOf, findSite, isWalkable, layoutGrids, mineFace, placementProblem, snapMine } from '../src/sim/placement';
 import { depositTilesUnder } from '../src/sim/deposits';
-import { fieldRows } from '../src/sim/field-rows';
+import { monthlyFarming, workField, yieldPerTile } from '../src/sim/systems/farming';
+import { deserialize, serialize } from '../src/save/serialize';
+import { fieldTask, fieldRows } from '../src/sim/field-rows';
 import { Matrix4 } from 'three';
 import { CitizenRig, GroundGait, type Appearance } from '../src/render/citizen-rig';
 import { CitizensView, farmAction } from '../src/render/citizens-view';
@@ -108,7 +110,7 @@ it('dönen evin kapısı doğuya bakar ve köylü ancak eşikte kaybolur', () =>
   view.dispose();
 });
 
-it.each([0, 6])('çiftçi gelmeden ve taşıma sırasında tarla ilerlemez (ay %i)', (month) => {
+it.each([9, 6])('çiftçi gelmeden ve taşıma sırasında tarla ilerlemez (ay %i)', (month) => {
   const s = createInitialState(3);
   s.tick = month * TICKS_PER_MONTH;
   const b = createBuilding(s, 'field', true, findSite(s, 'field')!);
@@ -189,7 +191,7 @@ it('kişisel görüntü ayarı diğer anahtarlardan bağımsızdır, hazır ayar
   }
 });
 
-it.each(['vegetable', 'wheat', 'barley'] as const)('%s için çapa yalnız yazın sebzede görünür', crop => {
+it.each(['vegetable', 'wheat', 'barley'] as const)('%s için çapa yalnız bakım döneminde sebzede görünür', crop => {
   expect(farmAction('fallow', crop, true, false)).toBe('sow');
   expect(farmAction('growing', crop, false, true)).toBe(crop === 'vegetable' ? 'hoe' : null);
   expect(farmAction('growing', crop, false, false)).toBeNull();
@@ -216,4 +218,133 @@ it.each([0.5, 1, 2, 4])('ayak basışta dünya konumunu korur (%ix)', speed => {
   g.advance(120 * dt, 0, 0, app, 0.1, false);
   expect(g.phase).toBe(phase);
   expect(g.blend).toBeLessThan(0.3);
+});
+
+it.each(['wheat','barley','vegetable'] as const)('%s için 4 çiftçi 64 karoyu tek vardiyada eker ve toplar', crop => {
+  const s = createInitialState(17);
+  const b = createBuilding(s, 'field', true, findSite(s,'field')!);
+  b.desiredWorkers = 4;
+  const f = b.field!;
+  f.crop = crop;
+  const veg = crop === 'vegetable';
+  s.citizens = s.citizens.slice(0, 5);
+  const team = s.citizens.slice(0,4);
+  const helper = s.citizens[4]!;
+  const start = (month: number) => {
+    s.tick = month * TICKS_PER_MONTH;
+    for (const c of s.citizens) {
+      c.jobBuildingId = c === helper ? null : b.id;
+      c.birthTick = s.tick - 25 * 12 * TICKS_PER_MONTH;
+      c.householdId = null;
+      c.energy = c.health = c.nourishment = c.tool = c.clothes = 100;
+      c.agent = {from:{x:b.x,y:b.y,b:b.id},leg:null,queue:[],arrive:s.tick,depart:s.tick,until:s.tick,n:1,eff:1};
+    }
+    s.tick++;
+    stepAgents(s);
+    expect(team.map(c=>c.agent?.leg?.plot)).toEqual([0,1,2,3]);
+    expect(new Set(team.map(c=>c.agent!.leg!.to.y)).size).toBe(4);
+  };
+  const work = (cut:boolean) => {
+    let helped = false;
+    for (let t=0;t<450;t++) {
+      s.tick++;
+      stepAgents(s);
+      expect(helper.agent?.leg?.plot).toBeUndefined();
+      if (helper.agent?.load?.from === b.id) helped = true;
+      for (const [i,c] of team.entries()) {
+        if (cut && f.stage==='fallow') break;
+        if (((cut?f.cutByPlot:f.sownByPlot)?.[i] ?? 0) < 15.99999) {
+          expect(c.agent?.leg?.plot).toBe(i);
+          expect(c.agent?.n).toBe(2);
+        }
+      }
+      if (t === 70) {
+        const loaded = deserialize(serialize(s));
+        expect(loaded.buildings.find(a=>a.id===b.id)!.field).toEqual(f);
+      }
+      if (cut ? f.stage==='fallow' : f.sownTiles>63.99999) break;
+    }
+    if (cut) expect(helped).toBe(true);
+  };
+  start(veg ? 0 : 9);
+  work(false);
+  expect(f.sownByPlot).toEqual([16,16,16,16]);
+  expect(f.stage).toBe('fallow');
+  monthlyFarming(s,veg ? 1 : 0);
+  expect(f.stage).toBe('growing');
+  expect(fieldTask(f,1)).toBe(veg ? 'tend' : undefined);
+  expect(fieldTask(f,2)).toBe(veg ? 'tend' : undefined);
+  monthlyFarming(s,veg ? 3 : 6);
+  start(veg ? 3 : 18);
+  work(true);
+  expect(f.stage).toBe('fallow');
+  expect(b.pile?.[crop]).toBeGreaterThan(0);
+});
+
+it.each([0.5, 1, 2, 4, 8, 16])('kalabalıkta ve rota değişiminde bina içinden kestirme yok (%ix)', speed => {
+  const s = createInitialState(11), map=getMap(s);
+  s.buildings=[];
+  s.layoutVersion++;
+  const x=map.start.x, z=map.start.y;
+  s.citizens=s.citizens.slice(0,5);
+  for(const c of s.citizens) c.agent={
+    from:{x:x-6,y:z,b:null}, depart:0,arrive:150,until:240,n:1,queue:[],
+    leg:{kind:'idle',to:{x:x+6,y:z,b:null},place:null,stay:90,act:null,hide:false,carry:null}
+  };
+  const view = new CitizensView(map);
+  let built = false;
+  for(let i=0; i<=220*60/(speed*10); i++){
+    s.tick=Math.floor(i*speed*10/60);
+    if (!built && s.tick>=18) {
+      createBuilding(s,'stockpile',true,{x:x-1,y:z-1,rot:0});
+      built = true;
+    }
+    view.update(s,1/60,speed);
+    if (!built) continue;
+    for(const c of s.citizens){
+      const p=view.positionOf(c.id)!;
+      const px=p.x+mapSize()/2-x, pz=p.z+mapSize()/2-z;
+      if (px>-1 && px<3 && pz>-1 && pz<3) throw Error('Bina ihlali '+px+' '+pz);
+    }
+  }
+  for(const c of s.citizens) expect(view.positionOf(c.id)!.x+mapSize()/2).toBeGreaterThan(x+5);
+  view.dispose();
+});
+
+it('kapalı sokakta varış süresi geçse bile duvardan atlamaz, geçit açıldığında yol alır', () => {
+  const s = createInitialState(17), map = getMap(s);
+  const x = map.start.x, y = map.start.y;
+  s.buildings = [];
+  s.layoutVersion++;
+  for (const [dx, dy] of [[-2, -3], [-2, 1], [-3, -1], [1, -1]] as const)
+    createBuilding(s, 'house', true, {x:x+dx,y:y+dy,w:dy===-3||dy===1?4:2,h:2,rot:0});
+  const c = s.citizens[0]!;
+  s.citizens = [c];
+  c.agent = {from:{x,y,b:null}, depart:0, arrive:55, until:220, queue:[], n:1,
+    leg:{to:{x:x+6,y,b:null},kind:'idle',act:null,place:null,stay:165,carry:null,hide:false}};
+  const v = new CitizensView(map);
+  for (let i=0;i<165;i++) {
+    s.tick=i;
+    if (i===90) {s.buildings.pop(); s.layoutVersion++;}
+    v.update(s,0.1,1);
+    const p=v.positionOf(c.id)!;
+    if (i<90) expect(p.x+mapSize()/2).toBeLessThan(x+1);
+  }
+  expect(v.positionOf(c.id)!.x+mapSize()/2).toBeGreaterThan(x+5);
+  v.dispose();
+});
+
+it('eski sebze hasadı kaldığı yerden biter ve depoya girmeyen ürün yığında kalır', () => {
+  const old = createInitialState(17);
+  const field = createBuilding(old,'field',true,findSite(old,'field')!);
+  Object.assign(field.field!,{stage:'ripe',crop:'vegetable',sownTiles:64,harvestedTiles:8});
+  old.tick = 6*TICKS_PER_MONTH;
+  const s=deserialize(serialize(old));
+  const b=s.buildings.find(a=>a.id===field.id)!;
+  const stock=s.resources.vegetable;
+  monthlyFarming(s,7);
+  for(let i=0;i<4;i++) workField(s,b,7,16,i);
+  expect(b.field!.stage).toBe('fallow');
+  expect(s.resources.vegetable).toBe(stock);
+  expect(b.pile!.vegetable).toBeCloseTo(56*yieldPerTile(s,b));
 });

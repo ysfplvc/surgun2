@@ -178,11 +178,11 @@ describe('toprak (GDD 8)', () => {
     f.lastCrop = 'wheat';
     f.crop = 'wheat';
     f.sownTiles = 10;
-    monthlyFarming(s, 2);
+    monthlyFarming(s, 0);
     expect(f.soil).toBeCloseTo(1 - SOIL_SAME_CROP_LOSS);
     f.stage = 'fallow';
     f.sownTiles = 0;
-    monthlyFarming(s, 2);
+    monthlyFarming(s, 0);
     expect(f.soil).toBeCloseTo(Math.min(1, 1 - SOIL_SAME_CROP_LOSS + SOIL_FALLOW_GAIN));
     expect(f.lastCrop).toBeNull();
   });

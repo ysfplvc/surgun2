@@ -56,6 +56,12 @@ it('girintili tarlada ekim ve biçim yarım karo ilerler, geometri sabit kalır'
   }
   const base = frame().map((g) => g.geometry);
   b.field!.sownTiles = 1.5;
+  s.tick = 11 * TICKS_PER_MONTH;
+  const winter = frame();
+  expect(winter[0]!.count).toBe(3);
+  expect(winter[2]!.count).toBe(0);
+  b.field!.stage = 'growing';
+  s.tick = 0;
   const young = frame();
   expect(young[0]!.count).toBe(3);
   expect(young[2]!.count).toBe(3);

@@ -358,7 +358,6 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     buildWork: 15,
     size: { w: 2, h: 2 },
     category: 'services',
-    walkable: true,
     radius: 14,
     fireproof: true,
   },

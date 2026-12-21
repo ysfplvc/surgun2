@@ -225,6 +225,8 @@ export interface AgentPoint {
 
 /** Görev zincirinin bir ayağı: bir yere yürü, orada kal. */
 export interface AgentLeg {
+  plot?: number;
+  fieldTask?: 'sow' | 'cut' | 'tend';
   kind: GoalKind;
   to: AgentPoint;
   /** Varınca kalma süresi (tick). */
@@ -377,6 +379,11 @@ export interface FieldState {
   sownTiles: number;
   /** Bu yıl hasat edilen karo sayısı. */
   harvestedTiles: number;
+  /** Her 16 karoluk bölümde biten iş. Eski kayıtlarda toplamdan türetilir. */
+  sownByPlot?: number[];
+  cutByPlot?: number[];
+  /** Eski kayıtta eylülde başlamış sebze hasadı o yıl tamamlanabilir. */
+  legacyAutumn?: boolean;
   /** Toprağın durumu (0,5..1): aynı ürün üst üste ekilirse düşer, münavebe ve nadas toparlar. */
   soil: number;
   /** Geçen yıl ekilen ürün (münavebe için). null = nadas. */

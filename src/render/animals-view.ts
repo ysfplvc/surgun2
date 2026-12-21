@@ -23,7 +23,7 @@ import { animalModels, ANIMAL_KINDS, type AnimalKind, type AnimalModel } from '.
 
 const RABBIT_HOP = 0.1;
 const LENGTH: Record<AnimalKind, number> = { sheep: 0.83, cow: 1.17, pig: 0.84, chicken: 0.38, rabbit: 0.33, deer: 1.01, boar: 0.89 };
-const NOD: Record<AnimalKind, number> = { sheep: 4.2, cow: 5.65, pig: 4.1, chicken: 2.72, rabbit: 1.48, deer: 6.86, boar: 3.86 };
+const NOD: Record<AnimalKind, number> = { sheep: 4.2, cow: 6.4, pig: 4.1, chicken: 2.72, rabbit: 1.48, deer: 8.25, boar: 3.86 };
 
 /** Türe özgü yürüyüş karakteri: bacak salınımı, gövde esnemesi, yan yalpa ve özel adım boyu. */
 const GAIT: Record<AnimalKind, { swing: number; bob: number; roll: number; pitch: number; stride?: number }> = {
@@ -193,9 +193,13 @@ export function poseAnimal(
     // Yürürken bacaklar gövdeye bağlı kalır; gövde hareketiyle arada kopma oluşmaz.
     md.hips.forEach((h, i) => {
       const sign = md.hips.length === 2 ? (i === 0 ? 1 : -1) : i === 0 || i === 3 ? 1 : -1;
+      const hoof = kind === 'cow' || kind === 'deer';
+      const cycle = phase + (i >= 2 ? 0.48 : 0);
+      const angle = hoof ? sign * Math.sin(cycle) * g.swing : sign * swing;
+      const lift = hoof ? Math.max(0, sign * Math.cos(cycle)) * (kind === 'deer' ? 0.046 : 0.029) : 0;
       legs[i]!.copy(body)
-        .multiply(T.makeTranslation(h[0], h[1], h[2]))
-        .multiply(R.makeRotationZ(sign * swing));
+        .multiply(T.makeTranslation(h[0], h[1] + lift - h[1] * (1 - Math.cos(angle)), h[2]))
+        .multiply(R.makeRotationZ(angle));
     });
     return;
   }
@@ -253,7 +257,17 @@ interface Jump {
   age: number;
 }
 const WATER_Y = -0.14;
-const JUMP_TIME = 0.9;
+const JUMP_TIME = 0.58;
+const FISH_OFFSETS = [
+  [0, 0],
+  [-0.25, -0.16],
+  [-0.29, 0.17],
+  [-0.54, -0.03],
+  [-0.53, 0.31],
+  [-0.59, -0.32],
+  [-0.81, 0.15],
+  [-0.85, -0.13],
+] as const;
 
 interface Animal {
   /** Otlak hayvanının simülasyondaki kimliği. */
@@ -305,10 +319,16 @@ export class AnimalsView {
   private readonly basic = articulated(new THREE.MeshLambertMaterial({ vertexColors: true }));
   private readonly depth = articulated(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }));
   private readonly shadows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 0.58).rotateX(-Math.PI / 2), footShadow(), CAP * 5);
-  private readonly shoals = new THREE.InstancedMesh(this.models.fish, new THREE.MeshBasicMaterial({ color: 0x183e42 }), 384);
+  showFish = true;
+  private readonly swimTime = { value: 0 };
+  private readonly shoals = new THREE.InstancedMesh(
+    this.models.fish,
+    new THREE.MeshBasicMaterial({ color: 0x183c40, transparent: true, opacity: 0.88, depthWrite: false }),
+    1536,
+  );
   private readonly view = new THREE.Frustum();
   private readonly clip = new THREE.Matrix4();
-  private readonly bounds = new THREE.Sphere(new THREE.Vector3(), 1.16);
+  private readonly bounds = new THREE.Sphere(new THREE.Vector3(), 1.52);
   private fishTime = 0;
   private lastState?: GameState;
   private lastTick = -1;
@@ -340,6 +360,19 @@ export class AnimalsView {
     this.fish = new THREE.InstancedMesh(this.models.fish, mat, 64);
     this.fish.count = 0;
     this.fish.frustumCulled = false;
+    this.shoals.renderOrder = -1; // Su saydam balıkların üzerinden çizilir.
+    this.shoals.material.onBeforeCompile = (shader) => {
+      shader.uniforms.uSwim = this.swimTime;
+      shader.vertexShader =
+        'uniform float uSwim;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+        float tail = 1.0 - smoothstep(-.19,.06,position.x);
+        transformed.z += tail*tail*.038*sin(uSwim*13.0+float(gl_InstanceID)*2.4+position.x*17.);
+      `,
+        );
+    };
     this.shadows.count = this.shoals.count = 0;
     this.shadows.frustumCulled = this.shoals.frustumCulled = false;
     this.group.add(this.fish, this.shadows, this.shoals);
@@ -448,10 +481,7 @@ export class AnimalsView {
             const margin = b.herd.kind === 'cow' ? 0.26 : 0.08;
             for (let trial = 0; trial < 24; trial++) {
               const clear = pastureClear(rect, a.x, a.z, margin);
-              if (
-                clear &&
-                (trial > 12 || !flock.animals.some((other) => Math.hypot(other.x - a!.x, other.z - a!.z) < LENGTH[b.herd!.kind] * 0.75))
-              )
+              if (clear && (trial > 12 || !flock.animals.some((other) => Math.hypot(other.x - a!.x, other.z - a!.z) < LENGTH[b.herd!.kind] * 0.75)))
                 break;
               a.x = a.tx = rect.x0 + Math.random() * (rect.x1 - rect.x0);
               a.z = a.tz = rect.z0 + Math.random() * (rect.z1 - rect.z0);
@@ -491,8 +521,13 @@ export class AnimalsView {
           }
         }
         while (flock.animals.length < shown) {
-          const x = rect.x0 + Math.random() * 5;
-          const z = rect.z0 + Math.random() * 5;
+          let x = rect.x0 + Math.random() * 5;
+          let z = rect.z0 + Math.random() * 5;
+          for (let attempt = 0; attempt < 14; attempt++) {
+            if (open(x, z) && !flock.animals.some((other) => Math.hypot(other.x - x, other.z - z) < LENGTH[h.kind] * 0.83)) break;
+            x = rect.x0 + Math.random() * 5;
+            z = rect.z0 + Math.random() * 5;
+          }
           flock.animals.push({
             x,
             z,
@@ -501,6 +536,7 @@ export class AnimalsView {
             tz: z,
             wait: randomWait(h.kind),
             speed: cfg.speed,
+            scale: h.kind === 'deer' ? 0.87 + 0.18 * Math.random() : 1,
             stag: h.kind === 'deer' && flock.animals.length % 3 === 0,
             phase: Math.random() * 14,
             moving: false,
@@ -565,11 +601,7 @@ export class AnimalsView {
               if (!flock.wild) {
                 const margin = kind === 'cow' ? 0.26 : 0.08;
                 for (let trial = 0; trial < 8; trial++) {
-                  if (
-                    pastureClear(flock.rect, a.tx, a.tz, margin) &&
-                    pastureClear(flock.rect, (a.tx + a.x) * 0.5, (a.tz + a.z) * 0.5, margin)
-                  )
-                    break;
+                  if (pastureClear(flock.rect, a.tx, a.tz, margin) && pastureClear(flock.rect, (a.tx + a.x) * 0.5, (a.tz + a.z) * 0.5, margin)) break;
                   a.tx = THREE.MathUtils.clamp(a.x + (Math.random() - 0.5) * 2, x0, x1);
                   a.tz = THREE.MathUtils.clamp(a.z + (Math.random() - 0.5) * 2, z0, z1);
                 }
@@ -584,12 +616,7 @@ export class AnimalsView {
               }
             } else if (
               !flock.wild &&
-              !pastureClear(
-                flock.rect,
-                a.x + dx * Math.min(0.12 / dist, 1),
-                a.z + dz * Math.min(0.12 / dist, 1),
-                kind === 'cow' ? 0.26 : 0.08,
-              )
+              !pastureClear(flock.rect, a.x + dx * Math.min(0.12 / dist, 1), a.z + dz * Math.min(0.12 / dist, 1), kind === 'cow' ? 0.26 : 0.08)
             ) {
               a.tx = a.x;
               a.tz = a.z;
@@ -636,7 +663,7 @@ export class AnimalsView {
     }
     this.s.setScalar(1);
     this.shadows.instanceMatrix.needsUpdate = this.shadows.count > 0;
-    this.updateFish(state, step, detailed);
+    this.updateFish(state, step, close, !!camera);
     for (const kind of ANIMAL_KINDS) {
       this.bodies[kind].geometry.getAttribute('aMotion').needsUpdate = counts[kind] > 0;
       this.bodies[kind].count = counts[kind];
@@ -647,25 +674,40 @@ export class AnimalsView {
   }
 
   /** Balık sürülerinin üstünde ara sıra sıçrayan balıklar (sürü büyüdükçe sık). */
-  private updateFish(state: GameState, step: number, detailed: boolean): void {
+  private updateFish(state: GameState, step: number, detailed: boolean, cull: boolean): void {
     // Nehir buz tutarken (kar örtüsü belirginken) balık sıçramaz.
-    const frozen = shared.snow.value > FISH_FROZEN_SNOW;
+    const frozen = !this.showFish || shared.snow.value > FISH_FROZEN_SNOW;
     this.fishTime += step;
+    this.swimTime.value = this.fishTime;
     this.shoals.count = 0;
+    const map = getMap(state);
     if (detailed && !frozen)
       for (const school of state.wildlife?.fish ?? []) {
         if (school.n <= 0) continue;
-        const count = Math.min(6, Math.ceil((school.n * 6) / FISH_SCHOOL.capacity));
+        this.bounds.center.set(tileToWorldX(school.x + 0.5), WATER_Y, tileToWorldZ(school.y + 0.5));
+        if (cull && !this.view.intersectsSphere(this.bounds)) continue;
+        const count = Math.min(FISH_OFFSETS.length, Math.ceil((school.n * FISH_OFFSETS.length) / FISH_SCHOOL.capacity));
+        // Sürü dönüşüne arkadakiler gecikmeli katılır. Öndeki balığı örtmezler.
+        const t = this.fishTime * 0.43 + school.id * 2.41;
+        const dx = 0.61 * Math.cos(t),
+          dz = 0.43 * Math.cos(1.43 * t + 0.53);
+        const direction = Math.atan2(dz, dx);
+        const x = school.x + 0.5 + 0.61 * Math.sin(t),
+          z = school.y + 0.5 + 0.3 * Math.sin(1.43 * t + 0.53);
         for (let k = 0; k < count && this.shoals.count < this.shoals.instanceMatrix.count; k++) {
-          const a = this.fishTime * 0.54 + school.id + k * 0.34,
-            r = 0.11 + 0.046 * k;
-          this.p.set(
-            tileToWorldX(school.x + 0.5 + Math.cos(a) * r),
-            WATER_Y - 0.034 - 0.007 * k,
-            tileToWorldZ(school.y + 0.5 + Math.sin(a) * r),
-          );
-          this.q.setFromAxisAngle(this.up, -a - Math.PI / 2 + 0.13 * Math.sin(this.fishTime * 6 + k));
-          this.s.setScalar(0.55 + 0.06 * k);
+          const offsets = FISH_OFFSETS[k]!,
+            phase = school.id * 7.31 + k * 1.7;
+          const a = direction + 0.13 * Math.sin(t * 3 + phase);
+          const along = offsets[0] + 0.4 + 0.035 * Math.sin(phase + t * 2);
+          const side = offsets[1] + 0.036 * Math.cos(t * 4 + phase);
+          const px = x + Math.cos(a) * along - Math.sin(a) * side;
+          const pz = z + Math.sin(a) * along + Math.cos(a) * side;
+          if (px < 0 || pz < 0 || px >= map.size || pz >= map.size || map.terrain[Math.floor(pz) * map.size + Math.floor(px)] !== TERRAIN.water)
+            continue;
+          this.p.set(tileToWorldX(px), WATER_Y - 0.095 - 0.047 * Math.cos(t * 2 + phase), tileToWorldZ(pz));
+          this.q.setFromAxisAngle(this.up, -a);
+          const length = 0.61 + 0.114 * Math.cos(phase);
+          this.s.set(length, length, length * 1.28);
           this.shoals.setMatrixAt(this.shoals.count++, this.m.compose(this.p, this.q, this.s));
         }
       }
@@ -675,7 +717,7 @@ export class AnimalsView {
     if (step > 0) {
       for (const s of frozen ? [] : (state.wildlife?.fish ?? [])) {
         if (this.jumps.length >= this.fish.instanceMatrix.count) break;
-        if (Math.random() > step * 0.35 * (s.n / FISH_SCHOOL.capacity)) continue;
+        if (Math.random() > step * 0.045 * (s.n / FISH_SCHOOL.capacity)) continue;
         const a = Math.random() * Math.PI * 2;
         this.jumps.push({
           x: tileToWorldX(s.x + 0.2 + Math.random() * 0.6),
@@ -691,7 +733,7 @@ export class AnimalsView {
     let n = 0;
     for (const j of this.jumps) {
       const t = j.age / JUMP_TIME;
-      this.p.set(j.x + j.dx * t * 0.7, WATER_Y + Math.sin(t * Math.PI) * 0.45, j.z + j.dz * t * 0.7);
+      this.p.set(j.x + j.dx * t * 0.43, WATER_Y + Math.sin(t * Math.PI) * 0.19, j.z + j.dz * t * 0.43);
       // Kavis boyunca baş önce yukarı, sonra aşağı; havada hafif kuyruk çırpma yalpası.
       const wiggle = Math.sin(t * 24) * 0.16;
       this.e.set(wiggle, Math.atan2(-j.dz, j.dx), (0.5 - t) * 2.2, 'YXZ');

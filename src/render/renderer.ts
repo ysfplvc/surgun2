@@ -14,7 +14,7 @@ import { CitizensView } from './citizens-view';
 import { halfMap, tileToWorldX, tileToWorldZ, worldToTile } from './coords';
 import { EffectsView, weatherFor, type Weather } from './effects';
 import { shared } from './kit';
-import { loadQuality, QUALITY_SETTINGS, type Quality } from './quality';
+import { graphicsDetails, loadQuality, QUALITY_SETTINGS, type Quality } from './quality';
 import { TerrainView } from './terrain-view';
 
 /** Mevsime göre ışık: güneş rengi ve gücü, gök ve yer yansıması. */
@@ -62,6 +62,7 @@ export class GameRenderer {
     effects: EffectsView;
   } | null = null;
   private quality: Quality = loadQuality();
+  private windEnabled = true;
   private time = 0;
   private sunHeight = LIGHTS.spring.height;
   private lightSeason: SeasonId | null = null;
@@ -175,12 +176,13 @@ export class GameRenderer {
 
   /** Grafik kalitesini uygular (piksel oranı, gölge, süsler, parçacıklar). */
   setQuality(q: Quality): void {
-    const changedShadows = QUALITY_SETTINGS[q].shadows !== this.renderer.shadowMap.enabled;
+    const details = graphicsDetails(q);
+    const changedShadows = details.shadows !== this.renderer.shadowMap.enabled;
     this.quality = q;
     const cfg = QUALITY_SETTINGS[q];
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cfg.pixelRatio));
-    this.renderer.shadowMap.enabled = cfg.shadows;
-    this.sun.castShadow = cfg.shadows;
+    this.renderer.shadowMap.enabled = details.shadows;
+    this.sun.castShadow = details.shadows;
     if (this.sun.shadow.mapSize.x !== cfg.shadowMapSize) {
       this.sun.shadow.mapSize.set(cfg.shadowMapSize, cfg.shadowMapSize);
       this.sun.shadow.map?.dispose();
@@ -193,9 +195,12 @@ export class GameRenderer {
     }
     this.world?.buildings.setQuality(q);
     this.world?.citizens.setQuality(q);
-    this.world?.terrain.setDecorations(cfg.decorations,q);
-    shared.relief.value = cfg.relief;
-    this.world?.effects.setBudget(cfg.particles, cfg.localLights);
+    this.world?.terrain.setDecorations(details.decorations,q);
+    if (this.world) this.world.animals.showFish = details.fish;
+    this.windEnabled = details.wind;
+    shared.relief.value = details.relief;
+    shared.waterDetail.value = details.water;
+    this.world?.effects.setBudget(cfg.particles, details.lights ? Math.max(1,cfg.localLights) : 0);
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
     this.renderer.setSize(w, h);
@@ -212,7 +217,7 @@ export class GameRenderer {
     this.weather = weatherFor(state, this.snow);
     w.effects.weather = this.weather;
     const gust = 0.75 + 0.25 * Math.sin(this.time * 0.07) + 0.12 * Math.sin(this.time * 0.31);
-    shared.wind.value = gust * (this.weather === 'rain' || this.weather === 'snow' ? 1.35 : 1);
+    shared.wind.value = !this.windEnabled ? 0 : gust * (this.weather === 'rain' || this.weather === 'snow' ? 1.35 : 1);
 
     w.terrain.setSnow(this.snow);
     w.terrain.setSeason(season, this.lightSeason === null);

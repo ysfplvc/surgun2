@@ -1953,7 +1953,7 @@ export function market(b: B, seed: number): void {
 /**
  * Meyve bahçesi (5×5): çitle ve kapılı girişle çevrili çimen bahçe, ortada toprak patika,
  * 3×3 meyve ağaçları (`stock` ile büyür ve olgunlaşınca kırmızı elma verir),
- * önde hasat merdiveni, elma sepetleri, sandıklar ve el arabası.
+ * önde elma sepetleri, sandıklar ve el arabası.
  */
 export function orchard(b: B, w: number, d: number, complete: boolean, stock: number, seed: number, live=false): void {
   const hw = w / 2 - 0.14;
@@ -2007,12 +2007,7 @@ export function orchard(b: B, w: number, d: number, complete: boolean, stock: nu
   }
 
   }
-  // Hasat eşyaları: merdiven, elma sepetleri, sandıklar ve el arabası
-  const lx = 0.65;
-  const lz = 0.28;
-  for (const e of [-0.1, 0.1]) stick(b, M.woodDark, 0.03, [lx + e, 0, lz + 0.55], [lx + e, 1.05, lz]);
-  for (let r = 0; r < 5; r++) stick(b, M.wood, 0.022, [lx - 0.1, 0.16 + r * 0.2, lz + 0.46 - r * 0.1], [lx + 0.1, 0.16 + r * 0.2, lz + 0.46 - r * 0.1]);
-
+  // Hasat sepetleri ve el arabası
   benchProp(b, -1.05, 1.48, false, false);
   basketProp(b, -1.16, 1.48, 0.18, M.apple, 0.24);
   basketProp(b, -0.9, 1.48, 0.18, M.apple, 0.24);

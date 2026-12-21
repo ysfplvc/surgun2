@@ -4,7 +4,7 @@ import { t } from '../i18n';
 import { monthDef } from '../sim/calendar';
 import type { AudioSettings } from '../audio/engine';
 import { CAMERA_MODES, type CameraMode } from '../render/camera-config';
-import { QUALITIES, type Quality } from '../render/quality';
+import { DETAIL_KEYS, graphicsDetails, saveDetail, QUALITIES, type Quality } from '../render/quality';
 import { AUTO_SLOTS, MANUAL_SLOTS, type SaveMeta, type SlotId } from '../save/storage';
 import { button, el } from './dom';
 import { svgIcon } from './icons';
@@ -243,6 +243,7 @@ export interface SettingsActions {
   setAudio(s: Partial<AudioSettings>): void;
   quality(): Quality;
   setQuality(q: Quality): void;
+  refreshGraphics(): void;
   cameraMode(): CameraMode;
   setCameraMode(m: CameraMode): void;
   showFps(): boolean;
@@ -281,6 +282,23 @@ export class SettingsPanel extends Overlay {
       b.classList.toggle('active', level === q);
       qualityRow.append(b);
     }
+    const details = el('details','graphic-options');
+    details.open = !!this.body.querySelector('details[open]');
+    details.append(el('summary','',t('settings.details')));
+    const values = graphicsDetails(q);
+    for (const key of DETAIL_KEYS) {
+      const row = el('label','graphic-switch');
+      const toggle = el('input');
+      toggle.type = 'checkbox';
+      toggle.checked = values[key];
+      toggle.addEventListener('change', () => {
+        saveDetail(q,key,toggle.checked);
+        this.actions.refreshGraphics();
+      });
+      row.append(t('settings.detail.'+key),toggle);
+      details.append(row);
+    }
+    details.append(el('p','menu-hint',t('settings.resetDetails')));
     const cameraRow = el('div', 'chip-row');
     for (const mode of CAMERA_MODES) {
       const b = button(t(`settings.camera.${mode}`), () => {
@@ -300,6 +318,7 @@ export class SettingsPanel extends Overlay {
       el('div', 'panel-section', t('settings.graphics')),
       qualityRow,
       el('p', 'menu-hint', t('settings.qualityHint')),
+      details,
       (() => {
         const on = this.actions.showFps();
         const b = button(t(on ? 'settings.fpsOn' : 'settings.fpsOff'), () => {

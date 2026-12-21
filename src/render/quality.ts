@@ -62,6 +62,38 @@ export const QUALITY_SETTINGS: Record<Quality, QualitySettings> = {
   },
 };
 
+export const DETAIL_KEYS = ['shadows', 'decorations', 'wind', 'relief', 'water', 'fish', 'lights'] as const;
+export type DetailKey = (typeof DETAIL_KEYS)[number];
+export type GraphicsDetails = Record<DetailKey, boolean>;
+const DETAILS = 'surgun2.graphics';
+
+export function graphicsDetails(q: Quality): GraphicsDetails {
+  const cfg = QUALITY_SETTINGS[q];
+  const result: GraphicsDetails = {
+    shadows: cfg.shadows,
+    decorations: cfg.decorations,
+    wind: true,
+    relief: cfg.relief,
+    water: cfg.relief,
+    fish: q !== 'low',
+    lights: cfg.localLights > 0,
+  };
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const overrides = JSON.parse(localStorage.getItem(DETAILS) ?? '{}');
+      if (overrides?.preset === q) for (const key of DETAIL_KEYS) if (typeof overrides[key] === 'boolean') result[key] = overrides[key];
+    } catch {
+      /* Geçersiz eski ayarları yok say. */
+    }
+  }
+  return result;
+}
+
+export function saveDetail(q: Quality, key: DetailKey, enabled: boolean) {
+  localStorage.setItem(DETAILS, JSON.stringify({ ...graphicsDetails(q), preset: q, [key]: enabled }));
+  localStorage.setItem(KEY, q);
+}
+
 const KEY = 'surgun.quality';
 
 export function loadQuality(): Quality {
@@ -76,5 +108,6 @@ export function qualityChosen(): boolean {
 }
 
 export function saveQuality(q: Quality): void {
+  localStorage.removeItem(DETAILS);
   localStorage.setItem(KEY, q);
 }

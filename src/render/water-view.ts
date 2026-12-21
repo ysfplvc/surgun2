@@ -161,7 +161,7 @@ export function waterMaterial(color: number, contacts: THREE.Texture): THREE.Mes
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.time;
     shader.uniforms.uSnow = shared.snow;
-    shader.uniforms.uRelief = shared.relief;
+    shader.uniforms.uRelief = shared.waterDetail;
     shader.uniforms.uWave = { value: wave };
     shader.uniforms.uContact = { value: contacts };
     shader.vertexShader =
@@ -234,7 +234,7 @@ varying vec2 vFlow;
         float ice = uSnow * (1.0 - smoothstep(0.11 * uSnow, 0.42 * uSnow + 0.04, iceEdge));
         vec3 frozen = mix(vec3(0.38, 0.61, 0.71), vec3(0.86, 0.91, 0.96), rim);
         diffuseColor.rgb = mix(diffuseColor.rgb, frozen * (0.82 + 0.29 * frost), ice);
-        diffuseColor.a = mix(0.39, 0.93, water);
+        diffuseColor.a = mix(0.39, 0.855, water);
         diffuseColor.a = max(diffuseColor.a, max(ice, foam));`,
       );
   };
@@ -292,16 +292,24 @@ export class ShoreSurface {
     ];
   }
 
-  /** Su oranı 0..1. */
+  // Yalnız harita kurulurken örneklenir. Komşu ıslaklık değerlerini yumuşatıp
+  // örnek konumunu iki ölçekte kaydırarak düz kenar ve dik açıları kır.
+  private wet(x:number, y:number) {
+    const a = Math.floor(x-.5), b = Math.floor(y-.5);
+    const fx = x-.5-a, fy = y-.5-b;
+    return (1-fy)*((1-fx)*Number(this.isWater(a,b)) + fx*Number(this.isWater(a+1,b)))
+      + fy*((1-fx)*Number(this.isWater(a,b+1)) + fx*Number(this.isWater(a+1,b+1)));
+  }
+
   w(px: number, py: number): number {
-    let v = 0;
-    for (const [x, y, k] of this.corners(px, py)) if (this.isWater(x, y)) v += k;
-    // Yalnız kıyı şeridini düzensizleştir. Tam kara/su noktaları ve harita dikişi sabit.
-    if (v > 0 && v < 1 && px > 0 && py > 0 && px < mapSize() && py < mapSize()) {
-      const ripple = (valueNoise(px * 1.7, py * 1.7, 109) - 0.5) * 0.17 + (valueNoise(px * 0.55, py * 0.55, 110) - 0.5) * 0.23;
-      v += v * (1 - v) * 4 * ripple;
-    }
-    return v;
+    const edge = Math.min(px,py,mapSize()-px,mapSize()-py);
+    if (edge <= 0) return this.wet(px,py);
+    const blend = Math.min(1,edge*2);
+    const x = px + blend*((valueNoise(px*.57,py*.57,109)-.5)*.53 + (valueNoise(px*1.6,py*1.6,112)-.5)*.13);
+    const y = py + blend*((valueNoise(px*.57,py*.57,110)-.5)*.53 + (valueNoise(px*1.6,py*1.6,113)-.5)*.13);
+    const h = .63*blend;
+    const v = .32*this.wet(x,y) + .17*(this.wet(x+h,y)+this.wet(x-h,y)+this.wet(x,y+h)+this.wet(x,y-h));
+    return THREE.MathUtils.smoothstep(v,.105,.895);
   }
 
   /** Zemin yüksekliği: karada 0, kıyı çizgisinden yatağa doğru iner. */

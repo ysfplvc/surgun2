@@ -298,6 +298,23 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.graphic-options {
+  border: 1px solid var(--gold-light);
+  border-radius: 8px;
+  padding: 4px 12px;
+}
+.graphic-options summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
+.graphic-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  font-size: 14px;
+  cursor: pointer;
+  border-top: 1px solid #93653540;
+}
+.graphic-switch input { width: 20px; height: 20px; accent-color: #8d361b; }
+
 .chip-value.warn {
   color: #b91c1c;
 }

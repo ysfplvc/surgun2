@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { BuildingType } from '../data/buildings';
 import { TERRAIN } from '../data/map';
 import { inBounds, mapSize, tileIndex, type WorldMap } from '../sim/map';
-import { buildingRect, type Rect } from '../sim/placement';
+import { buildingRect, mineFace, type Rect } from '../sim/placement';
 import type { Building, GameState } from '../sim/state';
 import { tileToWorldX, tileToWorldZ } from './coords';
 import { Assembly } from './assembly';
@@ -254,8 +254,14 @@ function modelFor(type: BuildingType, r: Rect, bd: Building, map: WorldMap, b: B
       firewoodSplitter(b, bd.id);
       break;
     case 'quarry':
-      quarry(b, bd.id);
+    case 'iron_mine': {
+      const {dx,dy} = mineFace(map,r);
+      b.rotateAll(Math.atan2(dx,dy));
+      if(type==='quarry') quarry(b,bd.id);
+      else ironMine(b,bd.id);
+      b.rotateAll(0);
       break;
+    }
     case 'granary':
       granary(b, bd.id);
       break;
@@ -291,9 +297,7 @@ function modelFor(type: BuildingType, r: Rect, bd: Building, map: WorldMap, b: B
     case 'forester_lodge':
       foresterLodge(b, bd.id);
       break;
-    case 'iron_mine':
-      ironMine(b, bd.id);
-      break;
+
     case 'smelter':
       smelter(b, bd.id);
       break;

@@ -24,7 +24,7 @@ import { getMap } from '../map';
 import { buildingTiles, tileCountOf } from '../placement';
 import type { Building, GameState } from '../state';
 import { CARRY_LOAD_FOOD, FIELD_PILE_LOADS } from '../../data/agents';
-import { toPile, type WorkDay } from './production';
+import { toPile } from './production';
 
 /**
  * Tarım takvimi (GDD 8): Mart–Nisan ekim, Eylül–Ekim hasat.
@@ -103,43 +103,26 @@ export function monthlyFarming(state: GameState, month: number): void {
   }
 }
 
-/**
- * Günlük tarla işi. Tarlada iş olmayan günlerde çiftçilerin emeği genel işe
- * (inşaat) aktarılır: döndürülen değer bu boşta kalan emektir.
- */
-export function dailyFarming(state: GameState, day: WorkDay): number {
-  let spare = 0;
-  for (const b of state.buildings) {
-    const f = b.field;
-    if (!b.complete || !f) continue;
-    let effort = day.effort.get(b.id) ?? 0;
-    if (effort <= 0) continue;
-
-    const size = fieldTiles(b);
-    if (SOW_MONTHS.includes(day.month) && f.stage === 'fallow' && f.sownTiles < size) {
-      const tiles = Math.min(size - f.sownTiles, effort / SOW_WORK_PER_TILE);
-      f.sownTiles += tiles;
-      effort -= tiles * SOW_WORK_PER_TILE;
-    } else if (HARVEST_MONTHS.includes(day.month) && f.stage === 'ripe' && f.harvestedTiles < f.sownTiles) {
-      // Hasat tarla kenarındaki yığına gider, köylüler ambara taşır (M9 aşama 5). Yığın
-      // doluysa (taşıyan yok ya da ambar dolu) hasat durur; ürün tarlada bekler, Kasım'da çürür.
-      const perTile = yieldPerTile(state, b);
-      const food = CROPS[f.crop].food;
-      const room = Math.max(0, FIELD_PILE_LOADS * CARRY_LOAD_FOOD - (b.pile?.[food] ?? 0));
-      const roomTiles = perTile > 0 ? room / perTile : Infinity;
-      const want = Math.min(f.sownTiles - f.harvestedTiles, effort / HARVEST_WORK_PER_TILE);
-      const tiles = Math.min(want, roomTiles);
-      if (tiles < want) state.stats.storageBlocked += (want - tiles) * perTile;
-      f.harvestedTiles += tiles;
-      effort -= tiles * HARVEST_WORK_PER_TILE;
-      toPile(b, food, tiles * perTile);
-      if (f.harvestedTiles >= f.sownTiles - 1e-6) {
-        f.stage = 'fallow';
-        f.sownTiles = 0;
-        f.harvestedTiles = 0;
-      }
-    }
-    spare += Math.max(0, effort);
+/** Yalnızca tarlaya ulaşan çiftçinin o anki emeği. Taşıma ve yol süresi ekinleri ilerletmez. */
+export function workField(state: GameState, b: Building, month: number, effort: number): void {
+  const f = b.field;
+  if (!f || !b.complete || b.burning || effort <= 0) return;
+  if (SOW_MONTHS.includes(month) && f.stage === 'fallow') {
+    f.sownTiles = Math.min(fieldTiles(b), f.sownTiles + effort / SOW_WORK_PER_TILE);
+    return;
   }
-  return spare;
+  if (!HARVEST_MONTHS.includes(month) || f.stage !== 'ripe') return;
+  const perTile = yieldPerTile(state, b);
+  const food = CROPS[f.crop].food;
+  const room = Math.max(0, FIELD_PILE_LOADS * CARRY_LOAD_FOOD - (b.pile?.[food] ?? 0));
+  const want = Math.min(f.sownTiles - f.harvestedTiles, effort / HARVEST_WORK_PER_TILE);
+  const tiles = Math.min(want, perTile > 0 ? room / perTile : Infinity);
+  if (tiles < want) state.stats.storageBlocked += (want - tiles) * perTile;
+  if (tiles <= 0) return;
+  f.harvestedTiles += tiles;
+  toPile(b, food, tiles * perTile);
+  if (f.harvestedTiles >= f.sownTiles - 1e-6) {
+    f.stage = 'fallow';
+    f.sownTiles = f.harvestedTiles = 0;
+  }
 }

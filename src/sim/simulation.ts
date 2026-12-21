@@ -1,10 +1,10 @@
 import { TICKS_PER_DAY, TICKS_PER_REAL_SECOND_AT_1X } from '../data/calendar';
 import { useMapOf } from './map';
 import { dateFromTick, isDayStart, isMonthStart, monthDef } from './calendar';
-import type { GameState, Speed } from './state';
+import type { GameState } from './state';
 import { dailyConsumption } from './systems/consumption';
 import { dailyConstruction, isSite } from './systems/construction';
-import { dailyFarming, monthlyFarming } from './systems/farming';
+import { monthlyFarming } from './systems/farming';
 import { dailyDisease, monthlyDisease } from './systems/disease';
 import { dailyEvents, monthlyEvents } from './systems/events';
 import { dailyFire } from './systems/fire';
@@ -120,6 +120,7 @@ function runDay(state: GameState, month: number): void {
       if (today > 0) siteEffort.set(b.id, today / SITE_PRESENCE_FULL);
       continue;
     }
+    if (b.field) continue; // Çiftçi emeği iş başında, her adımda yazılır.
     const staff = expected.get(b.id);
     if (staff === undefined) {
       if (b.duty !== undefined) delete b.duty;
@@ -137,7 +138,6 @@ function runDay(state: GameState, month: number): void {
 
   runProduction(state, day);
   dailyLivestock(state, day);
-  dailyFarming(state, day);
   dailyConstruction(state, siteEffort);
   dailyKnowledge(state, day);
 
@@ -173,7 +173,7 @@ export class FixedStepClock {
   constructor(private readonly maxTicksPerUpdate = 200) {}
 
   /** Bu karede kaç adım çalıştırıldığını döndürür. */
-  update(state: GameState, realDeltaSeconds: number, speed: Speed): number {
+  update(state: GameState, realDeltaSeconds: number, speed: number): number {
     if (speed === 0) return 0;
     this.accumulator += realDeltaSeconds * TICKS_PER_REAL_SECOND_AT_1X * speed;
     let ran = 0;

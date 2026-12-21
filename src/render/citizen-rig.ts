@@ -180,14 +180,14 @@ export class CitizenRig {
       (hit ? (low ? 0.28 : 0.1) + (low ? 0.24 : 0.16) * impact - 0.17 * wind : 0) +
       0.86 * pick;
     const twist = (two ? 0.41 : 0.12) * (wind - impact) + 0.085 * phase * speed + (input.sow ? 0.24 * Math.sin(work * 4) : 0);
-    const bob = speed * (app.child ? 0.019 : 0.011) * Math.cos(2 * step + Math.PI) - crouch;
+    const bob = speed * (app.child ? 0.005 : 0.003) * Math.cos(2 * step) - crouch;
     const hip = RIG.hip + bob;
     const shift = -crouch * 0.62;
     this.base.copy(base);
     this.pelvis
       .copy(base)
       .multiply(t.makeTranslation(shift, hip, 0))
-      .multiply(r.makeRotationX(0.032 * speed * Math.cos(step)));
+      .multiply(r.makeRotationX(0.016 * speed * Math.cos(step)));
     this.torso
       .copy(this.pelvis)
       .multiply(r.makeRotationY(twist))
@@ -212,7 +212,7 @@ export class CitizenRig {
     for (let side = -1; side <= 1; side += 2) {
       const right = side === 1;
       const foot = right ? this.bootR : this.bootL;
-      const lift = Math.max(0, Math.cos(step) * side) * speed * (input.climb ? 0.118 : 0.046);
+      const lift = Math.max(0, Math.cos(step) * side) * speed * (input.climb ? 0.118 : 0.026);
       const yaw = Math.sin(step) * speed * side;
       this.chain(
         this.pelvis,

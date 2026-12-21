@@ -6,7 +6,7 @@ import { TERRAIN } from '../data/map';
 import { mapSize } from '../sim/map';
 import { yearsToTicks } from '../sim/calendar';
 import { tileIndex, type WorldMap } from '../sim/map';
-import { buildingRect, layoutGrids } from '../sim/placement';
+import { buildingRect, layoutGrids, mineFace } from '../sim/placement';
 import type { GameState } from '../sim/state';
 import { hasTree } from '../sim/trees';
 import { tileCount, tileHash, tileToWorldX, tileToWorldZ, valueNoise } from './coords';
@@ -283,7 +283,7 @@ export class TerrainView {
   }
 
   setDecorations(on: boolean, quality: Quality = 'high'): void {
-    if (quality !== this.quality) this.contactKey = this.decoKey = this.syncKey = '';
+    if (on !== this.decorations || quality !== this.quality) this.contactKey = this.decoKey = this.syncKey = '';
     this.quality = quality;
     this.decorations = on;
     this.tufts.group.visible = this.flowers.group.visible = on;
@@ -345,8 +345,7 @@ export class TerrainView {
       if (this.decorations) {
         const grids = layoutGrids(state);
         for (const { tile, mt } of this.shore.bankRocks) {
-          if (!grids.occupancy[tile] && !grids.road[tile])
-            this.contacts.stamp(mt.elements[12], mt.elements[14], mt.getMaxScaleOnAxis() * 0.92, 0.97);
+          if (!grids.occupancy[tile] && !grids.road[tile]) this.contacts.stamp(mt.elements[12], mt.elements[14], mt.getMaxScaleOnAxis() * 0.92, 0.97);
         }
       }
       for (const p of dockContacts) this.contacts.stamp(p.x, p.z, 0.45, 1);
@@ -466,7 +465,7 @@ export class TerrainView {
     const s = new THREE.Vector3();
     const c = new THREE.Color();
     this.pollen.reset();
-    const cfg = QUALITY_SETTINGS[this.quality];
+    const cfg = QUALITY_SETTINGS[this.decorations && this.quality === 'low' ? 'medium' : this.quality];
     const high = this.quality === 'high';
     for (const set of [...this.bushes, this.tufts, this.flowers, this.ferns, this.debris, this.stones]) set.reset();
     const forestAt = (x: number, y: number) => x >= 0 && y >= 0 && x < mapSize() && y < mapSize() && map.forest[tileIndex(x, y)] === 1;
@@ -490,8 +489,7 @@ export class TerrainView {
           [0, -1],
         ] as const) {
           const j = i + dx + dz * mapSize();
-          if (x + dx < 0 || x + dx >= mapSize() || map.terrain[j] !== TERRAIN.grass || occupancy[j] || road[j] || this.ground[j] === 3)
-            continue;
+          if (x + dx < 0 || x + dx >= mapSize() || map.terrain[j] !== TERRAIN.grass || occupancy[j] || road[j] || this.ground[j] === 3) continue;
           const offset = tileHash(i, j, 15) - 0.5;
           if (!high && offset < 0) continue;
           p.set(tileToWorldX(x + 0.5 + 0.65 * dx + 0.65 * offset * dz), 0, tileToWorldZ(y + 0.5 + 0.65 * dz - 0.65 * offset * dx));
@@ -662,6 +660,9 @@ export class TerrainView {
     if (key === this.rockKey) return;
     this.rockKey = key;
     const occ = layoutGrids(state).occupancy;
+    const mines = new Map(
+      state.buildings.filter((b) => b.type === 'quarry' || b.type === 'iron_mine').map((b) => [b.id, { b, ...mineFace(this.map, buildingRect(b)) }]),
+    );
     const m = new THREE.Matrix4();
     const oreTint = new THREE.Color(0xd5ba9d);
     const scale = new THREE.Vector3();
@@ -670,13 +671,25 @@ export class TerrainView {
       set.tiles.forEach((i, n) => {
         const per = this.map.ore[i] ? DEPOSIT.orePerTile : DEPOSIT.stonePerTile;
         const left = Math.max(0, 1 - (dep[i] ?? 0) / per);
-        const k = occ[i] !== 0 || left <= 0 ? 0 : 0.35 + 0.65 * left;
+        // Galeri ve iş platformunun önü açık, arka ve yanlarda doğal damar kalır.
+        const mine = mines.get(occ[i]!);
+        const rx = mine ? (i % mapSize()) - mine.b.x - 1 : 0,
+          rz = mine ? Math.floor(i / mapSize()) - mine.b.y - 1 : 0;
+        const along = mine ? rx * mine.dx + rz * mine.dy : 0;
+        const back = along === -1;
+        const flank = along === 0 && (rx !== 0 || rz !== 0);
+        const exposed = !occ[i] ? 1 : back ? 0.91 : flank ? 0.52 : 0;
+        const k = left <= 0 ? 0 : exposed * (0.35 + 0.65 * left);
         set.scale[n] = k;
         if (k === 0) return;
         const base = set.base[n]!,
           x = i % mapSize(),
           z = Math.floor(i / mapSize());
         m.copy(base).scale(scale.setScalar(k));
+        if (mine) {
+          m.elements[12]! += rx * 0.34;
+          m.elements[14]! += rz * 0.34;
+        }
         set.mesh.add(x, z, m, this.map.ore[i] ? oreTint : ROCK_TINTS[Math.floor(tileHash(x, z, 10) * ROCK_TINTS.length)]!);
       });
       set.mesh.finish();

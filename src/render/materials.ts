@@ -118,6 +118,7 @@ export const shared = {
   /** Rüzgâr şiddeti (0..1,5). */
   wind: { value: 1 },
   relief: { value: true },
+  waterDetail: { value: true },
 };
 
 export const SNOW_COLOR = new THREE.Color(0xeef2f7);

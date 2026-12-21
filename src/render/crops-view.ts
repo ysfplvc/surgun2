@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { TICKS_PER_DAY, TICKS_PER_MONTH } from '../data/calendar';
 import { GROWTH_START_MONTH, RIPE_MONTH } from '../data/crops';
-import { buildingTiles, buildingRect } from '../sim/placement';
+import { fieldRows } from '../sim/field-rows';
+import { buildingRect } from '../sim/placement';
 import { mapSize, type WorldMap } from '../sim/map';
 import type { GameState } from '../sim/state';
 import { tileToWorldX, tileToWorldZ, tileHash } from './coords';
@@ -126,7 +127,7 @@ export class CropsView {
       }
       const f = b.field;
       if (!f || b.type !== 'field') continue;
-      const tiles = buildingTiles(b);
+      const tiles = fieldRows(b);
       const remains = f.lastCrop !== null && f.stage === 'fallow' && month >= RIPE_MONTH && month < 9;
       const growth =
         f.stage === 'ripe'

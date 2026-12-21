@@ -465,7 +465,12 @@ export function quarry(b: B, seed: number): void {
     }
   });
   // Üstte çimen ve kaya yumruları
-  b.add(GEO.box, SEASONAL.grass, [2.84, 0.04, 0.42], [0, 1.0, -1.24]);
+  for(let i=0;i<7;i++){
+    const x=(i-3)*.405;
+    const height=.38+rnd(seed,2530+i)*.34;
+    b.add(GEO.dodeca,i%2?M.rock:M.rockDark,[.73,height,.59],[x,.58,-1.29],rnd(seed,2550+i)*3);
+    if(i%3!==1) b.add(GEO.dodeca,M.moss,[.29,.105,.25],[x,.51+height,-1.29],i);
+  }
   rubble(b, -1.25, -1.25, 3, 0.15, seed, 0.3);
   b.add(GEO.dodeca, M.rockDark, [0.6, 0.55, 0.5], [1.15, 0, -0.6], 0.6);
   b.add(GEO.dodeca, M.rock, [0.45, 0.4, 0.4], [1.3, 0, -0.2], 1.4);

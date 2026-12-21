@@ -5,7 +5,7 @@ import { FIELD_TILES_PER_WORKER, FORESTER_RADIUS, WOODCUTTER_RADIUS } from './da
 import { fieldPaintPlan } from './sim/fields';
 import { mapSize } from './sim/map';
 import type { MaterialId } from './data/resources';
-import { TICKS_PER_MONTH } from './data/calendar';
+import { playbackRate, TICKS_PER_DAY, TICKS_PER_MONTH } from './data/calendar';
 import type { Difficulty } from './data/difficulty';
 import { MAP_SIZES, type MapSizeId } from './data/map';
 import { t } from './i18n';
@@ -48,7 +48,7 @@ import {
 } from './sim/commands';
 import { activeAlerts, type Alert } from './sim/forecast';
 import type { Site } from './sim/entities';
-import { buildingAt, buildingRect, footprintOf, maxWorkersOf, placementProblem, type Rect } from './sim/placement';
+import { buildingAt, buildingRect, footprintOf, maxWorkersOf, placementProblem, snapMine, type Rect } from './sim/placement';
 import { findBuilding, findCitizen } from './sim/queries';
 import { agentActivity, haulerArea } from './sim/systems/agents';
 import { commuteRoutes } from './sim/systems/logistics';
@@ -56,7 +56,6 @@ import { HAULER } from './data/agents';
 import { planRoad, roadLine } from './sim/roads';
 import { createInitialState, FixedStepClock, runTicks } from './sim/simulation';
 import type { GameState, Speed } from './sim/state';
-import { TICKS_PER_DAY } from './data/calendar';
 import { AlertsPanel } from './ui/alerts-panel';
 import { EconomyPanel } from './ui/economy-panel';
 import { JobsPanel } from './ui/jobs-panel';
@@ -358,9 +357,10 @@ export class App {
       setAudio: (s) => this.audio.engine.setSettings(s),
       quality: () => this.renderer.currentQuality,
       setQuality: (q: Quality) => {
-        this.renderer.setQuality(q);
         saveQuality(q);
+        this.renderer.setQuality(q);
       },
+      refreshGraphics: () => this.renderer.setQuality(this.renderer.currentQuality),
       cameraMode: () => this.renderer.isoCamera.cameraMode,
       setCameraMode: (mode) => {
         this.renderer.isoCamera.setMode(mode);
@@ -425,14 +425,15 @@ export class App {
 
   private frame(dt: number): void {
     const speed = this.effectiveSpeed;
+    const rate = playbackRate(speed);
     if (speed > 0) {
       this.runSteward();
-      this.clock.update(this.state, dt, speed);
+      this.clock.update(this.state, dt, rate);
       this.checkAutosave();
     }
     if (this.placing) this.updatePlacement();
     if (this.followId !== null) this.updateFollow(dt);
-    this.renderer.render(this.state, dt, speed);
+    this.renderer.render(this.state, dt, rate);
     this.updateAudio(speed);
     if (this.playing) {
       this.hud.update(this.state, this.speed);
@@ -699,7 +700,7 @@ export class App {
     const p = this.placing;
     if (p) {
       if (p.kind === 'building') {
-        p.site = centeredSite(p.type, tile, p.site.rot);
+        p.site = snapMine(this.state, p.type, centeredSite(p.type, tile, p.site.rot));
         // Balıkçı iskelesi dokunulan kıyının yönüne kendiliğinden döner.
         if (p.type === 'fishing_dock' && placementProblem(this.state, p.type, p.site) !== null) {
           const alt = centeredSite(p.type, tile, p.site.rot === 0 ? 1 : 0);
@@ -811,7 +812,7 @@ export class App {
       this.placing = { kind: 'field', a: null, b: null, remove: false };
       return;
     }
-    this.placing = { kind: 'building', type, site: centeredSite(type, this.renderer.centerTile(), 0) };
+    this.placing = { kind: 'building', type, site: snapMine(this.state, type, centeredSite(type, this.renderer.centerTile(), 0)) };
   }
 
   private startRoad(remove: boolean): void {
@@ -837,7 +838,7 @@ export class App {
     if (p?.kind !== 'building') return;
     const center = footprintOf(p.type, p.site);
     const tile = { x: center.x + Math.floor(center.w / 2), y: center.y + Math.floor(center.h / 2) };
-    p.site = centeredSite(p.type, tile, p.site.rot === 0 ? 1 : 0);
+    p.site = snapMine(this.state, p.type, centeredSite(p.type, tile, p.site.rot === 0 ? 1 : 0));
   }
 
   private confirmPlacement(): void {

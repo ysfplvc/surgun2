@@ -14,9 +14,14 @@ export const TICKS_PER_DAY = 20;
 export const TICKS_PER_MONTH = TICKS_PER_DAY * DAYS_PER_MONTH;
 export const TICKS_PER_YEAR = TICKS_PER_DAY * DAYS_PER_YEAR;
 
-/** 1x hızda bir oyun günü kaç gerçek saniye sürer. 1 ay = 60 sn, 1 yıl ≈ 12 dk. */
+/** Saat ve animasyonların ortak zaman birimi. Normal oyun bu birimin yarı hızında çalışır. */
 export const REAL_SECONDS_PER_DAY_AT_1X = 2;
 export const TICKS_PER_REAL_SECOND_AT_1X = TICKS_PER_DAY / REAL_SECONDS_PER_DAY_AT_1X;
+
+/** 1× düğmesinde bir gün 4 saniye sürer. Diğer kademeler eski sürelerini korur. */
+export function playbackRate(speed: number): number {
+  return speed === 1 ? 0.5 : speed;
+}
 
 export type SeasonId = 'spring' | 'summer' | 'autumn' | 'winter';
 

@@ -60,10 +60,10 @@ type JointPart = Part & { joint?: 'head' | 'tail' | 'antler' };
 // aynı örnek çağrısında çizilir, gölge geçişinde de aynı açı uygulanır.
 const anatomy: Record<AnimalKind, [number, number, number, number, number, number, number, number]> = {
   sheep: [0.16, 0.31, -0.23, 0.306, 0.327, 0.33, 0.054, 0.022],
-  cow: [0.209, 0.438, -0.356, 0.532, 0.514, 0.535, 0.092, 0.025],
+  cow: [0.205, 0.456, -0.332, 0.556, 0.478, 0.539, 0.092, 0.029],
   pig: [0.163, 0.248, -0.263, 0.274, 0.334, 0.286, 0.089, 0.021],
   chicken: [0.035, 0.128, -0.057, 0.135, 0.095, 0.203, 0.036, 0.014],
-  deer: [0.206, 0.49, -0.24, 0.51, 0.386, 0.767, 0.049, 0.017],
+  deer: [0.18, 0.498, -0.25, 0.51, 0.374, 0.759, 0.057, 0.021],
   boar: [0.194, 0.272, -0.252, 0.33, 0.376, 0.284, 0.085, 0.024],
   rabbit: [0.053, 0.115, -0.076, 0.118, 0.137, 0.166, 0.039, 0.015],
 };
@@ -82,14 +82,6 @@ function animalBody(kind: AnimalKind, parts: JointPart[]) {
         rotZ: 0.22,
         rotX: 0.14 * side,
       });
-    if (kind === 'deer' || kind === 'cow') {
-      parts.push({
-        geo: OVAL,
-        color: kind === 'deer' ? 0x98613b : 0x825639,
-        s: kind === 'deer' ? [0.194, 0.258, 0.209] : [0.275, 0.375, 0.34],
-        p: [side * (kind === 'deer' ? 0.19 : 0.236), kind === 'deer' ? 0.346 : 0.262, 0],
-      });
-    }
   }
   if (kind === 'sheep') {
     for (let i = 0; i < 18; i++) {
@@ -183,41 +175,93 @@ function sheep(): AnimalModel {
   };
 }
 
-/** İnek: en iri evcil hayvan; alacalı post, boynuz, kulaklar, pembe meme ve püsküllü kuyruk. */
-function cow(): AnimalModel {
-  const hide = 0x7a5036;
-  const hideDark = 0x64402a;
-  const patch = 0xefe7d8;
-  const muzzle = 0xe4d0be;
-  const horn = 0xddd4c2;
-  const udder = 0xe2a6a0;
-  const hoof = 0x261d17;
+// Elipsoitler merkezden, boynuz ve bacak parçaları uç noktalarından tanımlanır.
+// Tüm parçalar tür başına bir kez birleştirilir.
+const ROUND = new THREE.SphereGeometry(0.5, 12, 8).toNonIndexed();
+const TAPER = new THREE.CylinderGeometry(0.31, 0.5, 1, 7).translate(0, 0.5, 0).toNonIndexed();
+type XYZ = [number, number, number];
+function mass(color: number, p: XYZ, s: XYZ, joint?: JointPart['joint'], rotZ = 0, rotX = 0): JointPart {
+  return { geo: s[0] < 0.13 ? SMALL_CENTER : ROUND, color, p, s, rotZ, rotX, joint };
+}
+const SMALL_CENTER = new THREE.SphereGeometry(0.5, 7, 5).toNonIndexed();
+function bone(color: number, start: XYZ, end: XYZ, width: number, joint?: JointPart['joint'], tip = false): JointPart {
+  const dx = end[0] - start[0],
+    dy = end[1] - start[1],
+    dz = end[2] - start[2];
   return {
-    body: animalBody('cow', [
-      // Ana gövde
-      { geo: OVAL, color: hide, s: [0.815, 0.397, 0.383], p: [0, 0.28, 0] },
-      // Alacalı beyaz sırt ve sağrı lekeleri
-      { geo: OVAL, color: patch, s: [0.36, 0.408, 0.4], p: [-0.05, 0.278, 0] },
-      { geo: OVAL, color: patch, s: [0.242, 0.26, 0.308], p: [-0.26, 0.37, 0.01] },
-      // Boyun ve baş
-      { joint: 'head', geo: OVAL, color: hide, s: [0.2, 0.25, 0.22], p: [0.34, 0.34, 0], rotZ: -0.3 },
-      { joint: 'head', geo: OVAL, color: hide, s: [0.22, 0.19, 0.2], p: [0.46, 0.43, 0], rotZ: -0.18 },
-      { joint: 'head', geo: OVAL, color: muzzle, s: [0.1, 0.12, 0.17], p: [0.56, 0.39, 0] },
-      // Boynuzlar (hafif dışa ve öne kıvrık)
-      { joint: 'head', geo: GEO.cone4, color: horn, s: [0.042, 0.12, 0.042], p: [0.43, 0.59, 0.085], rotX: 0.42, rotZ: -0.2 },
-      { joint: 'head', geo: GEO.cone4, color: horn, s: [0.042, 0.12, 0.042], p: [0.43, 0.59, -0.085], rotX: -0.42, rotZ: -0.2 },
-      // Kulaklar
-      { joint: 'head', geo: OVAL, color: hideDark, s: [0.05, 0.1, 0.04], p: [0.41, 0.55, 0.12], rotX: 1.35 },
-      { joint: 'head', geo: OVAL, color: hideDark, s: [0.05, 0.1, 0.04], p: [0.41, 0.55, -0.12], rotX: -1.35 },
-      // Meme
-      { geo: OVAL, color: udder, s: [0.15, 0.11, 0.14], p: [-0.16, 0.21, 0] },
-      // Kuyruk ve uç püskülü
-      { joint: 'tail', geo: GEO.cyl6, color: hideDark, s: [0.032, 0.25, 0.032], p: [-0.38, 0.27, 0], rotZ: 0.22 },
-      { joint: 'tail', geo: OVAL, color: hoof, s: [0.048, 0.075, 0.048], p: [-0.43, 0.21, 0], rotZ: Math.PI + 0.15 },
-    ]),
-    leg: hoofedLeg(hideDark, hoof, 0.074, 0.29, 0.09),
-    hips: quad(0.24, 0.24, 0.105, 0.29),
+    geo: tip ? GEO.cone4 : TAPER,
+    color,
+    s: [width, Math.hypot(dx, dy, dz), width],
+    p: start,
+    rotZ: Math.atan2(-dx, Math.hypot(dy, dz)),
+    rotX: Math.atan2(dz, dy),
+    joint,
   };
+}
+
+function ungulateLeg(bovine: boolean) {
+  const h = bovine ? 0.29 : 0.4,
+    w = bovine ? 0.076 : 0.047,
+    joint = -h * 0.52;
+  const coat = bovine ? 0x76432a : 0x92603d,
+    sock = bovine ? 0xdac8a6 : 0x684331;
+  return coloredMerge([
+    mass(coat, [0, 0.017, 0], [w * 1.74, h * 0.8, w * 1.45]),
+    bone(coat, [0.008, 0.055, 0], [-0.021, joint, 0], w * 1.23),
+    mass(coat, [-0.02, joint, 0], [w * 0.96, w * 1.14, w * 0.93]),
+    bone(sock, [-0.02, joint, 0], [0.006, -h + 0.022, 0], w * 0.77),
+    mass(sock, [0.003, -h + 0.047, 0], [w * 0.69, 0.065, w * 0.68]),
+    mass(0x392821, [0.016, -h + 0.019, 0], [w * 1.18, 0.043, w * 0.97], undefined, -0.18),
+  ]);
+}
+
+function cow(): AnimalModel {
+  const hide = 0x864327,
+    dark = 0x613422,
+    cream = 0xf0e6ce,
+    horn = 0xd5bf90;
+  const parts: JointPart[] = [
+    mass(hide, [0, 0.458, 0], [0.76, 0.38, 0.373]),
+    mass(hide, [-0.232, 0.471, 0], [0.339, 0.384, 0.367]),
+    mass(hide, [0.218, 0.455, 0], [0.32, 0.373, 0.326]),
+    mass(cream, [-0.055, 0.313, 0], [0.369, 0.118, 0.237]),
+    mass(0xd89d88, [-0.162, 0.272, 0], [0.155, 0.1, 0.15]),
+    mass(hide, [0.335, 0.494, 0], [0.353, 0.258, 0.223], 'head', 0.28),
+    mass(dark, [0.346, 0.417, 0], [0.142, 0.185, 0.145], 'head', 0.48),
+    mass(hide, [0.464, 0.525, 0], [0.218, 0.223, 0.205], 'head', -0.38),
+    mass(cream, [0.524, 0.5, 0], [0.167, 0.132, 0.108], 'head', -0.56),
+    mass(0xc78e79, [0.583, 0.439, 0], [0.125, 0.105, 0.166], 'head', -0.31),
+    bone(dark, [-0.331, 0.566, 0], [-0.429, 0.229, 0], 0.041, 'tail'),
+    mass(0x362723, [-0.43, 0.211, 0], [0.051, 0.111, 0.053], 'tail', -0.19),
+  ];
+  for (const side of [-1, 1]) {
+    parts.push(
+      mass(0x442925, [0.626, 0.448, side * 0.044], [0.027, 0.024, 0.022], 'head'),
+      mass(dark, [0.405, 0.571, 0.126 * side], [0.075, 0.05, 0.147], 'head', 0.2, 0.19 * side),
+      bone(horn, [0.426, 0.582, side * 0.057], [0.426, 0.632, side * 0.145], 0.05, 'head'),
+      bone(horn, [0.426, 0.63, side * 0.142], [0.47, 0.702, side * 0.175], 0.032, 'head', true),
+      mass(0xc98574, [-0.157, 0.217, side * 0.035], [0.026, 0.064, 0.025]),
+    );
+  }
+  const body = animalBody('cow', parts);
+  // Asimetrik alacalar post yüzeyine boyanır. Ayrı beyaz halkalar yoktur.
+  const pos = body.getAttribute('position'),
+    color = body.getAttribute('color'),
+    ivory = new THREE.Color(cream);
+  for (let i = 0; i < pos.count; i++) {
+    if (body.getAttribute('aJoint').getZ(i) !== 0 || pos.getY(i) < 0.29) continue;
+    const x = pos.getX(i),
+      y = pos.getY(i),
+      z = pos.getZ(i);
+    const edge = 0.033 * Math.sin(y * 37 + z * 24) + 0.027 * Math.cos(x * 26 + y * 17);
+    if (
+      Math.hypot(x + 0.04 + z * 0.38, (y - 0.558) * 0.72) < 0.132 + edge ||
+      Math.hypot(x + 0.29, (y - 0.413) * 0.68) < 0.08 - edge ||
+      (x > 0.225 && y > 0.53 + edge && z < 0)
+    )
+      color.setXYZ(i, ivory.r, ivory.g, ivory.b);
+  }
+  return { body, leg: ungulateLeg(true), hips: quad(0.226, 0.238, 0.103, 0.29) };
 }
 
 /** Domuz: pembe, tıknaz gövde, yassı burun, öne düşen kulaklar ve kıvrık kuyruk. */
@@ -289,39 +333,39 @@ function chicken(): AnimalModel {
 
 /** Geyik: ince uzun bacaklı, zarif boyunlu, dallı boynuzlu ve beyaz kuyruk altlı. */
 function deer(): AnimalModel {
-  const hide = 0x9c6c40;
-  const hideDark = 0x825632;
-  const belly = 0xdcc8ac;
-  const white = 0xf2ece0;
-  const antler = 0x523b28;
-  const hoof = 0x2c2018;
-  return {
-    body: animalBody('deer', [
-      // İnce, uzun gövde ve açık renkli karın
-      { geo: OVAL, color: hide, s: [0.64, 0.263, 0.245], p: [0, 0.39, 0] },
-      { geo: OVAL, color: belly, s: [0.44, 0.07, 0.17], p: [0.02, 0.375, 0] },
-      // Beyaz kuyruk altı ve kahverengi üst kuyruk
-      { joint: 'tail', geo: OVAL, color: white, s: [0.09, 0.11, 0.14], p: [-0.29, 0.43, 0], rotZ: 0.3 },
-      { joint: 'tail', geo: OVAL, color: hideDark, s: [0.05, 0.08, 0.06], p: [-0.31, 0.51, 0], rotZ: 0.7 },
-      // Uzun, öne eğimli boyun
-      { joint: 'head', geo: GEO.cyl6, color: hide, s: [0.11, 0.29, 0.105], p: [0.24, 0.49, 0], rotZ: -0.36 },
-      // Baş ve incelen burun
-      { joint: 'head', geo: OVAL, color: hide, s: [0.15, 0.1, 0.1], p: [0.35, 0.71, 0], rotZ: -0.14 },
-      { joint: 'head', geo: GEO.cone4, color: hideDark, s: [0.07, 0.11, 0.07], p: [0.41, 0.74, 0], rotZ: -Math.PI / 2 - 0.12 },
-      // Dik kulaklar
-      { joint: 'head', geo: OVAL, color: hideDark, s: [0.036, 0.09, 0.042], p: [0.31, 0.8, 0.065], rotX: 0.55, rotZ: 0.2 },
-      { joint: 'head', geo: OVAL, color: hideDark, s: [0.036, 0.09, 0.042], p: [0.31, 0.8, -0.065], rotX: -0.55, rotZ: 0.2 },
-      // Dallı boynuzlar (ana gövde + ikişer çatal uç)
-      { joint: 'antler', geo: GEO.cyl6, color: antler, s: [0.022, 0.21, 0.022], p: [0.33, 0.8, 0.045], rotX: 0.32, rotZ: 0.18 },
-      { joint: 'antler', geo: GEO.cyl6, color: antler, s: [0.022, 0.21, 0.022], p: [0.33, 0.8, -0.045], rotX: -0.32, rotZ: 0.18 },
-      { joint: 'antler', geo: GEO.cone4, color: antler, s: [0.022, 0.11, 0.022], p: [0.32, 0.88, 0.07], rotZ: -0.75, rotX: 0.25 },
-      { joint: 'antler', geo: GEO.cone4, color: antler, s: [0.022, 0.11, 0.022], p: [0.32, 0.88, -0.07], rotZ: -0.75, rotX: -0.25 },
-      { joint: 'antler', geo: GEO.cone4, color: antler, s: [0.02, 0.095, 0.02], p: [0.29, 0.96, 0.1], rotZ: -0.2, rotX: 0.45 },
-      { joint: 'antler', geo: GEO.cone4, color: antler, s: [0.02, 0.095, 0.02], p: [0.29, 0.96, -0.1], rotZ: -0.2, rotX: -0.45 },
-    ]),
-    leg: hoofedLeg(hideDark, hoof, 0.046, 0.4, 0.085),
-    hips: quad(0.19, 0.19, 0.068, 0.4),
-  };
+  const hide = 0xa3693b,
+    dark = 0x74412a,
+    buff = 0xe4c59b,
+    antler = 0x795737;
+  const parts: JointPart[] = [
+    mass(hide, [0, 0.514, 0], [0.622, 0.266, 0.246]),
+    mass(hide, [-0.184, 0.493, 0], [0.24, 0.29, 0.238]),
+    mass(hide, [0.17, 0.501, 0], [0.242, 0.282, 0.212]),
+    mass(buff, [0.005, 0.414, 0], [0.38, 0.086, 0.164]),
+    mass(0xf4e9d5, [-0.282, 0.479, 0], [0.086, 0.139, 0.167]),
+    mass(dark, [-0.312, 0.513, 0], [0.07, 0.118, 0.067], 'tail', -0.52),
+    mass(hide, [0.25, 0.614, 0], [0.155, 0.372, 0.15], 'head', -0.426),
+    mass(buff, [0.314, 0.626, 0], [0.052, 0.195, 0.097], 'head', -0.39),
+    mass(hide, [0.353, 0.752, 0], [0.17, 0.14, 0.123], 'head', -0.23),
+    mass(hide, [0.432, 0.727, 0], [0.168, 0.085, 0.084], 'head', -0.32),
+    mass(buff, [0.429, 0.7, 0], [0.139, 0.046, 0.067], 'head', -0.26),
+    mass(0x2d211c, [0.506, 0.701, 0], [0.052, 0.053, 0.072], 'head', -0.21),
+  ];
+  for (const side of [-1, 1]) {
+    const a: XYZ = [0.349, 0.791, side * 0.03],
+      b: XYZ = [0.322, 0.91, side * 0.105],
+      c: XYZ = [0.263, 1.012, side * 0.144];
+    parts.push(
+      mass(dark, [0.299, 0.817, side * 0.075], [0.057, 0.151, 0.064], 'head', 0.57, side * 0.72),
+      mass(buff, [0.318, 0.823, side * 0.08], [0.027, 0.096, 0.04], 'head', 0.57, side * 0.72),
+      bone(antler, a, b, 0.028, 'antler'),
+      bone(antler, b, c, 0.023, 'antler'),
+      bone(antler, c, [0.229, 1.085, side * 0.162], 0.016, 'antler', true),
+      bone(antler, [0.328, 0.883, side * 0.087], [0.401, 0.956, side * 0.106], 0.021, 'antler', true),
+      bone(antler, [0.281, 0.981, side * 0.132], [0.317, 1.071, side * 0.156], 0.017, 'antler', true),
+    );
+  }
+  return { body: animalBody('deer', parts), leg: ungulateLeg(false), hips: quad(0.172, 0.187, 0.069, 0.4) };
 }
 
 /** Yaban domuzu: koyu kıllı, omuzları iri, dik sırt yelesi ve kıvrık fildişi dişler. */
@@ -386,7 +430,10 @@ function rabbit(): AnimalModel {
 function fish(): THREE.BufferGeometry {
   return coloredMerge([
     // Gümüşi-mavi gövde (dikeyde y = 0 merkezli)
-    { geo: GEO.ico, color: 0x9eb8c6, s: [0.27, 0.095, 0.065], p: [0, -0.047, 0] },
+    mass(0x799397, [0.016, 0, 0], [0.253, 0.074, 0.054]),
+    mass(0x536d74, [-0.077, 0, 0], [0.134, 0.047, 0.034]),
+    mass(0x253337, [0.093, 0.008, 0.018], [0.014, 0.014, 0.014]),
+    mass(0x253337, [0.093, 0.008, -0.018], [0.014, 0.014, 0.014]),
     // Sırt ve karın yüzgeçleri
     { geo: GEO.prism, color: 0x647f92, s: [0.095, 0.042, 0.014], p: [-0.01, 0.032, 0] },
     { geo: GEO.prism, color: 0x7e99aa, s: [0.065, 0.03, 0.012], p: [-0.03, -0.032, 0], rotX: Math.PI },

@@ -261,18 +261,22 @@ export class WorkRoute {
         } else this.perimeter(b, site, id, low);
       }
     } else if (b?.type === 'field' && leg.act === 'dig') this.rows(b);
-    else if (leg.act === 'fish' && b) {
+    else if ((b?.type === 'orchard' || b?.type === 'pasture') && leg.kind === 'work' && !leg.carry && !leg.effect && leg.stay > 18) {
+      // Çit içindeki iş noktalarına kapıdan devam et. Çıkışta aynı eşiğe dönülür.
+      const r = buildingRect(b),
+        cx = r.x + r.w / 2,
+        cz = r.y + r.h / 2;
+      const side = id % 2 ? 1 : -1;
+      const aisle = b.type === 'orchard' ? 0.78 : 1.24;
+      this.add(cx - 0.2, cz + r.h / 2 - 0.84, Math.PI / 2, 1, 0.03);
+      this.add(cx + side * aisle, cz + 0.84, Math.PI / 2, 1.8, 0.03);
+      this.add(cx + side * aisle, cz - 0.12, side > 0 ? 0 : Math.PI, 1.6, 0.03);
+    } else if (leg.act === 'fish' && b) {
       const r = buildingRect(b),
         dir = waterSide(map, r);
       const along = (dir.x ? r.w : r.h) / 2 + 1.39;
       const side = (dir.x ? r.h : r.w) / 2 - 0.62 + ((id % 3) - 1) * 0.15;
-      this.add(
-        r.x + r.w / 2 + dir.x * along + dir.z * side,
-        r.y + r.h / 2 + dir.z * along - dir.x * side,
-        Math.atan2(-dir.z, dir.x),
-        1,
-        0.14,
-      );
+      this.add(r.x + r.w / 2 + dir.x * along + dir.z * side, r.y + r.h / 2 + dir.z * along - dir.x * side, Math.atan2(-dir.z, dir.x), 1, 0.14);
     } else if (leg.act === 'chop' && b?.type === 'firewood_splitter') {
       this.add(b.x + b.w / 2 + 0.25, b.y + b.h / 2 + 0.89, Math.PI / 2);
     } else if (leg.act === 'chop' || leg.act === 'mine') {
@@ -312,14 +316,7 @@ export class WorkRoute {
       for (let i = 0; i < 6; i += 2) {
         const dx = points[i]!,
           dz = points[i + 1]!;
-        this.add(
-          r.x + r.w / 2 + (rotated ? dz : dx),
-          r.y + r.h / 2 + (rotated ? -dx : dz),
-          rotated ? Math.PI : Math.PI / 2,
-          1.4,
-          0.024,
-          i !== 2,
-        );
+        this.add(r.x + r.w / 2 + (rotated ? dz : dx), r.y + r.h / 2 + (rotated ? -dx : dz), rotated ? Math.PI : Math.PI / 2, 1.4, 0.024, i !== 2);
       }
     }
     this.valid = this.count > 0;

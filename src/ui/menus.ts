@@ -261,29 +261,35 @@ export class SettingsPanel extends Overlay {
   }
 
   open(): void {
-    this.render();
+    if (this.isOpen) return;
     this.root.hidden = false;
+    this.render();
   }
 
   private render(): void {
+    const top = this.body.scrollTop, cardTop = this.card.scrollTop;
     const a = this.actions.audio();
-    const q = this.actions.quality();
+    let q = this.actions.quality();
     const mute = button(t(a.muted ? 'settings.muteOn' : 'settings.muteOff'), () => {
       this.actions.setAudio({ muted: !this.actions.audio().muted });
-      this.render();
+      const muted = this.actions.audio().muted;
+      mute.textContent = t(muted ? 'settings.muteOn' : 'settings.muteOff');
+      mute.classList.toggle('active', !muted);
     }, 'btn btn-wide');
     mute.classList.toggle('active', !a.muted);
     const qualityRow = el('div', 'chip-row');
     for (const level of QUALITIES) {
       const b = button(t(`settings.quality.${level}`), () => {
         this.actions.setQuality(level);
-        this.render();
+        q = this.actions.quality();
+        QUALITIES.forEach((value, i) => qualityRow.children[i]!.classList.toggle('active', value === q));
+        const next = graphicsDetails(q);
+        details.querySelectorAll('input').forEach((input, i) => { input.checked = next[DETAIL_KEYS[i]!]; });
       }, 'btn seg');
       b.classList.toggle('active', level === q);
       qualityRow.append(b);
     }
     const details = el('details','graphic-options');
-    details.open = !!this.body.querySelector('details[open]');
     details.append(el('summary','',t('settings.details')));
     const values = graphicsDetails(q);
     for (const key of DETAIL_KEYS) {
@@ -303,18 +309,22 @@ export class SettingsPanel extends Overlay {
     for (const mode of CAMERA_MODES) {
       const b = button(t(`settings.camera.${mode}`), () => {
         this.actions.setCameraMode(mode);
-        this.render();
+        CAMERA_MODES.forEach((value, i) => cameraRow.children[i]!.classList.toggle('active', value === this.actions.cameraMode()));
       }, 'btn seg');
       b.classList.toggle('active', mode === this.actions.cameraMode());
       cameraRow.append(b);
     }
-    this.body.replaceChildren(
-      el('div', 'panel-section', t('settings.sound')),
+    const audio = el('details', 'graphic-options audio-options');
+    audio.append(
+      el('summary', '', t('settings.sound')),
       this.slider('settings.music', a.music, (v) => this.actions.setAudio({ music: v })),
       this.slider('settings.sfx', a.sfx, (v) => this.actions.setAudio({ sfx: v })),
       this.slider('settings.ambience', a.ambience, (v) => this.actions.setAudio({ ambience: v })),
       mute,
       el('p', 'menu-hint', t('settings.soundHint')),
+    );
+    this.body.replaceChildren(
+      audio,
       el('div', 'panel-section', t('settings.graphics')),
       qualityRow,
       el('p', 'menu-hint', t('settings.qualityHint')),
@@ -323,7 +333,9 @@ export class SettingsPanel extends Overlay {
         const on = this.actions.showFps();
         const b = button(t(on ? 'settings.fpsOn' : 'settings.fpsOff'), () => {
           this.actions.setShowFps(!this.actions.showFps());
-          this.render();
+          const enabled = this.actions.showFps();
+          b.textContent = t(enabled ? 'settings.fpsOn' : 'settings.fpsOff');
+          b.classList.toggle('active', enabled);
         }, 'btn btn-wide');
         b.classList.toggle('active', on);
         return b;
@@ -333,6 +345,8 @@ export class SettingsPanel extends Overlay {
       el('p', 'menu-hint', t('settings.cameraHint')),
       button(t('ui.back'), () => this.actions.back(), 'btn btn-lg btn-wide'),
     );
+    this.body.scrollTop = top;
+    this.card.scrollTop = cardTop;
   }
 
   private slider(key: string, value: number, onChange: (v: number) => void): HTMLElement {
@@ -350,7 +364,34 @@ export class SettingsPanel extends Overlay {
     });
     const top = el('div', 'setting-top');
     top.append(el('span', '', t(key)), out);
-    row.append(top, input);
+    // Dokunmatik ekranda yerel range, yön belli olmadan basılan değere sıçrar.
+    const track = el('div', 'audio-track');
+    track.append(input);
+    let id = -1, x = 0, y = 0, horizontal = false;
+    track.addEventListener('pointerdown', e => {
+      if (e.target === input || !e.isPrimary) return;
+      id = e.pointerId;
+      x = e.clientX;
+      y = e.clientY;
+      horizontal = false;
+      track.setPointerCapture(id);
+    });
+    track.addEventListener('pointermove', e => {
+      if (e.pointerId !== id) return;
+      if (!horizontal) {
+        const dx = Math.abs(e.clientX - x), dy = Math.abs(e.clientY - y);
+        if (Math.max(dx, dy) < 7) return;
+        if (dy >= dx) { id = -1; return; }
+        horizontal = true;
+      }
+      const rect = input.getBoundingClientRect();
+      const value = Math.max(0, Math.min(100, Math.round(20 * (e.clientX - rect.left) / rect.width) * 5));
+      if (Number(input.value) === value) return;
+      input.value = String(value);
+      input.dispatchEvent(new Event('input'));
+    });
+    track.addEventListener('lostpointercapture', () => { id = -1; });
+    row.append(top, track);
     return row;
   }
 }

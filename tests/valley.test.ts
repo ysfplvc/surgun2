@@ -7,7 +7,9 @@ import { stepAgents } from '../src/sim/systems/agents';
 import { buildingRect, doorTile, entranceOf, findSite, isWalkable, layoutGrids, mineFace, placementProblem, snapMine } from '../src/sim/placement';
 import { depositTilesUnder } from '../src/sim/deposits';
 import { fieldRows } from '../src/sim/field-rows';
-import { CitizensView } from '../src/render/citizens-view';
+import { Matrix4 } from 'three';
+import { CitizenRig, GroundGait, type Appearance } from '../src/render/citizen-rig';
+import { CitizensView, farmAction } from '../src/render/citizens-view';
 import { graphicsDetails, saveDetail, saveQuality } from '../src/render/quality';
 
 it('normal hız yarıya iner ve hızlı kademeler aynı kalır', () => {
@@ -185,4 +187,33 @@ it('kişisel görüntü ayarı diğer anahtarlardan bağımsızdır, hazır ayar
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it.each(['vegetable', 'wheat', 'barley'] as const)('%s için çapa yalnız yazın sebzede görünür', crop => {
+  expect(farmAction('fallow', crop, true, false)).toBe('sow');
+  expect(farmAction('growing', crop, false, true)).toBe(crop === 'vegetable' ? 'hoe' : null);
+  expect(farmAction('growing', crop, false, false)).toBeNull();
+  expect(farmAction('ripe', crop, true, false)).toBe(crop === 'vegetable' ? 'pick' : 'reap');
+});
+
+it.each([0.5, 1, 2, 4])('ayak basışta dünya konumunu korur (%ix)', speed => {
+  const g = new GroundGait(), rig = new CitizenRig(), base = new Matrix4();
+  const app = { scale: 0.86, child: false, elder: false } as Appearance;
+  let last = 0, anchor = 0;
+  const dt = speed / 60;
+  for (let i = 0; i <= 120; i++) {
+    const x = i * dt;
+    g.advance(x, 0, 0, app, dt, false);
+    if (!i) continue;
+    base.makeScale(app.scale, app.scale, app.scale).setPosition(x, 0, 0);
+    rig.pose(base, app, { step: g.phase, gait: g, walking: true, act: null, work: x, carry: 'sack', barrow: false });
+    const side = g.phase < Math.PI ? 1 : -1;
+    if (side !== last) anchor = x + g.plantedX * app.scale;
+    expect((side === 1 ? rig.bootR : rig.bootL).elements[12]).toBeCloseTo(anchor, 8);
+    last = side;
+  }
+  const phase = g.phase;
+  g.advance(120 * dt, 0, 0, app, 0.1, false);
+  expect(g.phase).toBe(phase);
+  expect(g.blend).toBeLessThan(0.3);
 });

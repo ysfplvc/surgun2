@@ -36,6 +36,7 @@ export interface PoseInput {
   /** Yük el arabasında. */
   barrow: boolean;
   speed?: number;
+  gait?: GroundGait;
   time?: number;
   look?: number;
   chat?: boolean;
@@ -46,6 +47,57 @@ export interface PoseInput {
   crate?: boolean;
   role?: Role;
   harvest?: boolean;
+}
+
+/** Bir tam döngüde iki basış. Destek ayağının dünya koordinatı dönüşlerde de sabit kalır. */
+export class GroundGait {
+  private x = 0;
+  private z = 0;
+  private anchorX = 0;
+  private anchorZ = 0;
+  private ready = false;
+  private stance = -1;
+  phase = 0;
+  blend = 0;
+  speed = 0;
+  plantedX = 0;
+  plantedZ = 0;
+  reach = 0;
+
+  advance(x: number, z: number, heading: number, app: Appearance, dt: number, hidden: boolean) {
+    const dx = x - this.x, dz = z - this.z;
+    this.x = x;
+    this.z = z;
+    if (!this.ready || hidden) {
+      this.ready = !hidden;
+      this.stance = -1;
+      this.blend = this.speed = 0;
+      return;
+    }
+    if (dt <= 0) return;
+    const distance = Math.hypot(dx, dz);
+    this.speed += (Math.min(1.1, distance * 0.64 / dt) - this.speed) * (1 - Math.exp(-dt * 18));
+    if (distance < 0.000001) {
+      this.blend *= Math.exp(-dt * 14);
+      this.stance = -1;
+      return;
+    }
+    const reach = this.reach = (RIG.thigh + RIG.shin) * (app.elder ? 0.28 : app.child ? 0.34 : 0.38);
+    const stride = 4 * reach * app.scale;
+    this.phase = (this.phase + distance / stride * Math.PI * 2) % (2 * Math.PI);
+    const side = this.phase < Math.PI ? 1 : -1;
+    const c = Math.cos(heading), s = Math.sin(heading);
+    if (side !== this.stance || distance >= stride / 2) {
+      const forward = reach * (1 - 2 * ((this.phase / Math.PI) % 1));
+      this.anchorX = x + app.scale * (forward * c + side * RIG.legSide * s);
+      this.anchorZ = z + app.scale * (-forward * s + side * RIG.legSide * c);
+      this.stance = side;
+    }
+    const ax = (this.anchorX - x) / app.scale, az = (this.anchorZ - z) / app.scale;
+    this.plantedX = ax * c - az * s;
+    this.plantedZ = ax * s + az * c - side * RIG.legSide;
+    this.blend = 1;
+  }
 }
 
 export const CHILD_SCALE = 0.68;
@@ -156,16 +208,17 @@ export class CitizenRig {
     const { t, r } = this;
     const { step, walking, act, carry, barrow, work } = input;
     const time = input.time ?? work;
-    const speed = walking ? Math.min(1.25, input.speed ?? 1) : 0;
-    const phase = Math.sin(step);
+    const gait = input.gait;
+    const speed = gait ? gait.speed : walking ? Math.min(1.25, input.speed ?? 1) : 0;
+    const phase = gait ? Math.cos(step) : Math.sin(step);
     const stride = (app.elder ? 0.081 : app.child ? 0.107 : 0.114) * speed * (app.torso === 'female' || input.role === 'cleric' ? 0.83 : 1);
     const swing = phase * stride;
     const breath = Math.sin(time * 2.3);
     const hit = act === 'chop' || act === 'mine' || act === 'hammer' || act === 'dig';
     const cycles = work * (act === 'hammer' ? 1.32 : act === 'dig' ? 0.86 : 0.97);
     const f = cycles % 1;
-    const wind = smooth(0, 0.5, f) - smooth(0.5, 0.72, f);
-    const impact = smooth(0.51, 0.72, f) - smooth(0.75, 1, f);
+    const wind = hit ? smooth(0, 0.5, f) - smooth(0.5, 0.72, f) : 0;
+    const impact = hit ? smooth(0.51, 0.72, f) - smooth(0.75, 1, f) : 0;
     this.strike = hit ? Math.floor(cycles + 0.28) : -1;
     const two = act === 'chop' || act === 'mine' || act === 'dig';
     const low = (act === 'hammer' && (input.foundation || Math.floor(cycles) % 5 === 3)) || act === 'dig' || act === 'mine';
@@ -181,13 +234,15 @@ export class CitizenRig {
       (input.harvest ? 0.36 : 0.86) * pick;
     const twist = (two ? 0.41 : 0.12) * (wind - impact) + 0.085 * phase * speed + (input.sow ? 0.24 * Math.sin(work * 4) : 0);
     const bob = speed * (app.child ? 0.005 : 0.003) * Math.cos(2 * step) - crouch;
-    const hip = RIG.hip + bob;
+    // Ayak uç konumdayken dizi kilitlemeden erişebileceği en yüksek kalça.
+    const legReach = gait ? Math.max(gait.reach, Math.hypot(gait.plantedX, gait.plantedZ)) * gait.blend : 0;
+    const hip = Math.min(RIG.hip + bob, RIG.ankle + Math.sqrt(Math.max(0.052, (RIG.thigh + RIG.shin - 0.001) ** 2 - legReach ** 2)));
     const shift = -crouch * 0.62;
     this.base.copy(base);
     this.pelvis
       .copy(base)
       .multiply(t.makeTranslation(shift, hip, 0))
-      .multiply(r.makeRotationX(0.016 * speed * Math.cos(step)));
+      .multiply(r.makeRotationX(gait ? 0 : 0.016 * speed * Math.cos(step)));
     this.torso
       .copy(this.pelvis)
       .multiply(r.makeRotationY(twist))
@@ -212,7 +267,11 @@ export class CitizenRig {
     for (let side = -1; side <= 1; side += 2) {
       const right = side === 1;
       const foot = right ? this.bootR : this.bootL;
-      const lift = Math.max(0, Math.cos(step) * side) * speed * (input.climb ? 0.118 : 0.026);
+      const support = right === (step < Math.PI);
+      const u = (step / Math.PI) % 1;
+      const arc = gait ? (support ? 0 : Math.sin(Math.PI * u) ** 2 * gait.blend) : Math.max(0, Math.cos(step) * side) * speed;
+      const lift = arc * (input.climb ? 0.118 : 0.026);
+      const footX = gait ? gait.blend * (support ? gait.plantedX : gait.reach * (2 * smooth(0, 1, u) - 1)) : swing * side;
       const yaw = Math.sin(step) * speed * side;
       this.chain(
         this.pelvis,
@@ -222,12 +281,12 @@ export class CitizenRig {
         0,
         0,
         side * RIG.legSide,
-        swing * side - shift + (hit ? side * 0.033 : 0),
+        footX - shift + (hit ? side * 0.033 * (1 - (gait?.blend ?? 0)) : 0),
         RIG.ankle + lift - hip,
-        0,
+        gait && support ? gait.plantedZ * gait.blend : 0,
         true,
       );
-      foot.multiply(r.makeRotationZ(0.21 * yaw - 1.85 * lift));
+      foot.multiply(r.makeRotationZ((gait ? arc : 1) * 0.21 * yaw - 1.85 * lift));
     }
 
     let x = -swing * 0.88 + 0.035,

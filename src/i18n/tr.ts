@@ -334,7 +334,7 @@ export const tr = {
   'pwa.updateReady': 'Yeni sürüm indirildi. Oyunu kapatıp yeniden açınca etkin olur.',
   'pwa.offlineReady': 'Oyun artık internetsiz de açılabilir.',
   'settings.title': 'Ayarlar',
-  'settings.sound': 'Ses',
+  'settings.sound': 'Ses ayarları',
   'settings.music': 'Müzik',
   'settings.sfx': 'Efektler',
   'settings.ambience': 'Ortam (rüzgâr, nehir, kuşlar)',

@@ -298,6 +298,18 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.overlay.top .overlay-card {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior-y: contain;
+  overflow-anchor: none;
+}
+.audio-options .setting-slider { margin-bottom: 10px; }
+.audio-track { touch-action: pan-y; }
+@media (any-pointer: coarse) {
+  .audio-track input[type='range'] { pointer-events: none; }
+}
 .graphic-options {
   border: 1px solid var(--gold-light);
   border-radius: 8px;

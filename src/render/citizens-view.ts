@@ -7,7 +7,7 @@ import { buildingRect, doorTile, entranceOf, layoutGrids, type Grids } from '../
 import { SOW_MONTHS } from '../data/crops';
 import { beforeHarvest, fieldRows } from '../sim/field-rows';
 import { walkGrid, type WalkGrid } from '../sim/walkgrid';
-import type { AgentLeg, AgentPoint, Building, GameState } from '../sim/state';
+import type { AgentLeg, AgentPoint, Building, FieldState, GameState } from '../sim/state';
 import { tileHash, tileToWorldX, tileToWorldZ } from './coords';
 import { citizenMaterial, citizenModels, type Role } from './citizen-models';
 import { monthDef } from '../sim/calendar';
@@ -17,7 +17,7 @@ import type { Quality } from './quality';
 import { footShadow } from './citizen-materials';
 import { WorkDust } from './work-dust';
 import { WorkCrew, WorkRoute, professions, sitePhase } from './work-route';
-import { appearanceOf, CitizenRig, emitVillager, type Appearance, type PoseInput } from './citizen-rig';
+import { appearanceOf, GroundGait, CitizenRig, emitVillager, type Appearance, type PoseInput } from './citizen-rig';
 
 /**
  * Köylülerin görünen yaşamı (M7; M9'dan beri simülasyondaki köylülerin kendisi).
@@ -28,6 +28,13 @@ import { appearanceOf, CitizenRig, emitVillager, type Appearance, type PoseInput
  * verdiği çıkış-varış süresine sığacak hızla yürür. Render durumu değiştirmez.
  */
 
+export function farmAction(stage: FieldState['stage'], crop: FieldState['crop'], working: boolean, summer: boolean) {
+  if (working && stage === 'fallow') return 'sow';
+  if (working && stage === 'ripe') return crop === 'vegetable' ? 'pick' : 'reap';
+  if (stage === 'growing' && summer && crop === 'vegetable') return 'hoe';
+  return null;
+}
+
 /** Bir karede yol bulmaya ayrılan en çok süre (ms) ve yol sayısı; telefon takılmasın. */
 const PATH_MS_PER_FRAME = 4;
 const MAX_PATHS_PER_FRAME = 24;
@@ -36,10 +43,7 @@ const CAPACITY = 2048;
 const FARM_LANES = [0, -0.29, 0.29, -0.14, 0.14];
 const PERSONAL_SPACE = 0.42;
 const MAX_SIDESTEP = 0.3;
-/** Yetişkin bir köylünün tek adımda (π radyan) kat ettiği fiziksel mesafe (karo). */
-const ADULT_STRIDE = 0.32;
-/** Yaşlının adımı: bacağı daha az açılır (citizen-rig: 0,44 / 0,58), adımı da o oranda kısa. */
-const ELDER_STRIDE = 0.25;
+
 
 /** Bir köylünün ekrandaki hâli (simülasyondan türetilir, durumda saklanmaz). */
 type Gate = NonNullable<ReturnType<typeof entranceOf>> & {
@@ -70,7 +74,7 @@ interface View {
   time: number;
   y: number;
   lastHit: number;
-  velocity: number;
+
   id: number;
   x: number;
   z: number;
@@ -84,7 +88,7 @@ interface View {
   path: Waypoint[] | null;
   /** Yol düğümlerine kadar biriken yürüme maliyeti. */
   cum: number[];
-  bob: number;
+  gait: GroundGait;
   work: number;
   heading: number;
   /** Çarpışmadan kaçış: yürüme yönüne dik yana kayma (yalnızca görüntü). */
@@ -304,7 +308,7 @@ export class CitizensView {
           pathFor: -1,
           path: null,
           cum: [],
-          bob: phase,
+          gait: new GroundGait(),
           work: phase,
           heading: phase,
           side: 0,
@@ -319,7 +323,7 @@ export class CitizensView {
           lastHit: -1,
           world: { id: c.id, x: 0, z: 0 },
           time: phase,
-          velocity: 0,
+
           look: 0,
           pose: { walking: false, step: 0, act: null, work: 0, carry: null, barrow: false },
         };
@@ -334,15 +338,7 @@ export class CitizensView {
       const job = c.jobBuildingId !== null ? this.buildings.get(c.jobBuildingId) : undefined;
       v.role = job ? professions[job.type] : undefined;
       v.time += gameDt;
-      const ox = v.x,
-        oz = v.z;
       this.place(state, v, ag.from, ag.leg, ag.depart, ag.arrive, gameDt, first);
-      const distance = Math.hypot(v.x - ox, v.z - oz);
-      if (v.walking && gameDt > 0) {
-        v.velocity += (Math.min(1.1, (distance / gameDt) * 0.64) - v.velocity) * (1 - Math.exp(-gameDt * 19));
-        const stride = (v.app.elder ? ELDER_STRIDE : ADULT_STRIDE) * v.app.scale;
-        v.bob += (Math.min(distance, gameDt * 1.54) * Math.PI) / stride;
-      } else v.velocity = 0;
     }
     for (const [id, a] of this.agents) if (a.frame !== this.frame) this.agents.delete(id);
     this.avoid(gameDt);
@@ -484,11 +480,13 @@ export class CitizensView {
         pose.foundation = siteLeg && (site?.progress ?? 0) < 0.4;
         if (route.field) {
           if (farming && distance > 0.92) return;
-          if (!farming && f?.stage === 'fallow') return;
-          pose.sow = farming && f?.stage === 'fallow' && v.work % 1.5 > 0.65;
-          pose.harvest = farming && f?.stage === 'ripe';
-          if (pose.harvest) act = 'gather';
-          if (pose.sow) act = null;
+          // Simülasyon tüm tarla vardiyalarını dig olarak yollar. Aleti evre belirler.
+          if (!f || leg.carry) return;
+          const summer = monthDef(Math.floor(state.tick / TICKS_PER_MONTH)).season === 'summer';
+          const task = farmAction(f.stage, f.crop, farming, summer && !beforeHarvest(state.tick));
+          pose.sow = task === 'sow';
+          pose.harvest = task === 'reap';
+          act = task === 'hoe' ? 'dig' : task === 'pick' || pose.harvest ? 'gather' : null;
         } else if (route.workshop) {
           act = building?.type === 'market' ? null : building?.type === 'tannery' ? 'gather' : 'hammer';
           pose.chat = building?.type === 'market';
@@ -501,7 +499,7 @@ export class CitizensView {
           act = null;
           pose.warm = pose.chat = false;
         } else if (station.pile) act = 'gather';
-      } else if (act === 'chop' || act === 'mine') act = null;
+      } else if (building?.field || act === 'chop' || act === 'mine') act = null;
       if (act || pose.sow) {
         v.working = true;
         v.work += gameDt * (farming ? 1.85 : 1);
@@ -655,6 +653,7 @@ export class CitizensView {
       const w = a.world;
       w.x = tileToWorldX(a.x + Math.sin(a.heading) * a.side);
       w.z = tileToWorldZ(a.z + Math.cos(a.heading) * a.side);
+      a.gait.advance(w.x, w.z, a.heading, a.app, dt, a.hidden);
       if (a.hidden) continue;
       this.visible.push(w);
       if (a.role !== 'hunter') this.unarmed.push(w);
@@ -667,9 +666,9 @@ export class CitizensView {
       const px = this.pixels * app.scale;
       const level = low || px < 17 ? 0 : high && px > 36 ? 2 : 1;
       input.walking = a.walking;
-      input.speed = a.walking ? Math.max(0.52, a.velocity) : 0;
+      input.gait = a.gait;
       input.time = a.time;
-      input.step = a.bob;
+      input.step = a.gait.phase;
       input.work = a.work;
       input.carry = a.walking && !a.local ? (a.leg?.carry ?? null) : null;
       input.role = a.leg?.kind === 'site' || a.leg?.effect === 'pickup' ? 'builder' : a.role;

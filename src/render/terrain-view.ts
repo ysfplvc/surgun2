@@ -150,7 +150,7 @@ export class TerrainView {
   private readonly texture: THREE.DataTexture;
   private readonly pollen = new Pollen();
   private wet = false;
-  private readonly crops: CropsView;
+  readonly crops: CropsView;
   private quality: Quality = 'high';
   private far = false;
   private readonly wear = new GroundWear();

@@ -171,14 +171,14 @@ export class CitizenRig {
     const low = (act === 'hammer' && (input.foundation || Math.floor(cycles) % 5 === 3)) || act === 'dig' || act === 'mine';
     const reach = act === 'hammer' && !low && Math.floor(cycles) % 4 === 2;
     const pick = act === 'gather' ? 0.5 - 0.5 * Math.cos(work * 4) : 0;
-    const crouch = (low ? 0.028 + 0.027 * impact : 0.012 * impact) + pick * 0.098;
+    const crouch = (low ? 0.028 + 0.027 * impact : 0.012 * impact) + pick * (input.harvest ? 0.04 : 0.098);
     const lean =
       (app.elder ? 0.18 : 0.025) +
       speed * 0.083 +
       (barrow ? 0.11 : carry === 'sack' ? 0.19 : carry ? 0.045 : 0) +
       0.009 * breath +
       (hit ? (low ? 0.28 : 0.1) + (low ? 0.24 : 0.16) * impact - 0.17 * wind : 0) +
-      0.86 * pick;
+      (input.harvest ? 0.36 : 0.86) * pick;
     const twist = (two ? 0.41 : 0.12) * (wind - impact) + 0.085 * phase * speed + (input.sow ? 0.24 * Math.sin(work * 4) : 0);
     const bob = speed * (app.child ? 0.005 : 0.003) * Math.cos(2 * step) - crouch;
     const hip = RIG.hip + bob;
@@ -302,6 +302,16 @@ export class CitizenRig {
       ly = -0.085;
       lz = -0.028;
       angle = 1.93 + cast * 1.27 + 0.055 * Math.sin(work * 4);
+    } else if (input.harvest) {
+      // Bir elle başakları topla, orakla yandan biç.
+      const sweep = Math.sin(work * 4);
+      x = 0.139;
+      y = -0.145;
+      z = 0.05 + 0.12 * sweep;
+      lx = 0.14;
+      ly = -0.12;
+      angle = 0.78 + 0.25 * Math.cos(work * 4);
+      roll = 0.8 * sweep;
     } else if (act === 'gather') {
       x = 0.035 + 0.105 * pick;
       y = -0.19;

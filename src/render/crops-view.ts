@@ -25,6 +25,8 @@ function cropSurface(soil = false) {
   return mat;
 }
 
+const MAX_REAPERS = 8;
+
 function fruit(blossom: boolean) {
   const parts: Parameters<typeof coloredMerge>[0] = [];
   for (let i = 0; i < 19; i++) {
@@ -48,6 +50,9 @@ function fruit(blossom: boolean) {
 export class CropsView {
   private readonly soil = cropSurface(true);
   private readonly leaf = cropSurface();
+  private readonly grain = cropSurface();
+  private readonly reapers = { value: new Float32Array(2 * MAX_REAPERS) };
+  private readonly reaperCount = { value: 0 };
   private readonly groups: CulledInstances[] = [];
   private readonly m = new THREE.Matrix4();
   private readonly scale = new THREE.Vector3();
@@ -74,12 +79,44 @@ export class CropsView {
     };
     this.rows = batch(furrow(), this.soil);
     this.shoots = [batch(grainRow(false, true)), batch(grainRow(false, false))];
-    this.ears = [batch(grainRow(true, true)), batch(grainRow(true, false))];
+    this.ears = [batch(grainRow(true, true), this.grain), batch(grainRow(true, false), this.grain)];
+    // Sadece olgun başaklar çiftçinin çevresinde açılır. Kökler karıkta kalır.
+    const base = this.grain.onBeforeCompile;
+    const key = this.grain.customProgramCacheKey();
+    this.grain.customProgramCacheKey = () => key + '|grain';
+    this.grain.onBeforeCompile = (shader, renderer) => {
+      base.call(this.grain, shader, renderer);
+      shader.uniforms.uReapers = this.reapers;
+      shader.uniforms.uReaperCount = this.reaperCount;
+      shader.vertexShader = `uniform vec2 uReapers[${MAX_REAPERS}];
+        uniform int uReaperCount;
+        ` + shader.vertexShader.replace('#include <project_vertex>', `
+        if (position.y > 0.0 && uReaperCount > 0) {
+          float weight = 0.0;
+          vec2 away = vec2(0.0);
+          for (int j = 0; j < ${MAX_REAPERS}; ++j) {
+            if (j >= uReaperCount) break;
+            vec2 delta = vSnowPos.xz - uReapers[j];
+            float k = 1.0 - smoothstep(0.06, 0.52, dot(delta, delta));
+            if (k > weight) { weight = k; away = delta; }
+          }
+          transformed.xz += away * (weight * position.y * 1.7);
+          transformed.y *= 1.0 - 0.62 * weight;
+        }
+        #include <project_vertex>`);
+    };
     this.vegetables = batch(greens());
     this.bark = batch(tree.trunk, NATURE.bark, 1536, true);
     this.crowns = batch(tree.crown, NATURE.leaves, 1536, true);
     this.blooms = batch(fruit(true), this.leaf, 1536);
     this.apples = batch(fruit(false), this.leaf, 1536);
+  }
+  bendAround(workers: readonly { x: number; z: number }[]) {
+    this.reaperCount.value = Math.min(workers.length, MAX_REAPERS);
+    for (let i = 0; i < this.reaperCount.value; i++) {
+      this.reapers.value[2 * i] = workers[i]!.x;
+      this.reapers.value[2 * i + 1] = workers[i]!.z;
+    }
   }
   sync(state: GameState, quality: Quality, wet: boolean) {
     const day = Math.floor(state.tick / TICKS_PER_DAY);
@@ -153,7 +190,7 @@ export class CropsView {
           this.tint.setHex(0x805334).multiplyScalar((wet ? 0.72 : 1) * variation * (1.32 - vigor * 0.38));
           this.rows.add(x, y, this.m.makeTranslation(px, 0.027, pz), this.tint);
           if (cut && vegetable) continue;
-          const height = cut ? 0.16 : (0.15 + 0.85 * growth) * vigor * variation * (barley ? 0.89 : 1);
+          const height = cut ? 0.16 : (0.15 + 0.85 * growth) * vigor * variation * (vegetable ? 1 : barley ? 0.73 : 0.82);
           const span = vegetable ? 0.54 + 0.46 * growth : 1;
           this.m.makeScale(span, height, span).setPosition(px + (variation - 1) * 0.43, 0.079, pz + (tileHash(i, row, 62) - 0.5) * 0.053);
           if (vegetable) this.tint.setHex(0x7ca74a);
@@ -172,5 +209,6 @@ export class CropsView {
   dispose() {
     this.soil.dispose();
     this.leaf.dispose();
+    this.grain.dispose();
   }
 }

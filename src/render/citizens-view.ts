@@ -110,6 +110,7 @@ export class CitizensView {
   );
   private readonly crews = new Map<number, WorkCrew>();
   private readonly buildings = new Map<number, Building>();
+  readonly reapers: WorldPosition[] = [];
   private readonly visible: WorldPosition[] = [];
   private readonly unarmed: WorldPosition[] = [];
   private readonly clip = new THREE.Frustum();
@@ -216,7 +217,7 @@ export class CitizensView {
     this.crews.clear();
     this.buildings.clear();
     this.buckets.clear();
-    this.visible.length = this.unarmed.length = 0;
+    this.reapers.length = this.visible.length = this.unarmed.length = 0;
   }
 
   visibleAgents(excludeHunters = false): readonly WorldPosition[] {
@@ -646,7 +647,7 @@ export class CitizensView {
       batch.mesh.material = g === md.simpleBody || g === md.simpleLeg || g === md.simpleArm ? this.plain : mat;
       batch.mesh.castShadow = !low && this.pixels > 19;
     }
-    this.visible.length = this.unarmed.length = this.contact.n = 0;
+    this.reapers.length = this.visible.length = this.unarmed.length = this.contact.n = 0;
     const shade = this.contact.mesh.material as THREE.MeshBasicMaterial;
     shade.opacity = high ? 0.49 : 0.32;
     let n = 0;
@@ -662,6 +663,7 @@ export class CitizensView {
       n++;
       const app = a.app,
         input = a.pose;
+      if (input.harvest) this.reapers.push(w);
       const px = this.pixels * app.scale;
       const level = low || px < 17 ? 0 : high && px > 36 ? 2 : 1;
       input.walking = a.walking;

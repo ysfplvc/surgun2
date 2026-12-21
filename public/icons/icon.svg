@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Sürgün simgesi: vadide tek bir ev, arkada dağlar, üstte batan güneş. -->
+  <rect width="512" height="512" fill="#1f2922"/>
+  <circle cx="256" cy="210" r="92" fill="#f2b45a"/>
+  <path d="M0 330 L120 200 L210 290 L300 170 L420 300 L512 230 L512 512 L0 512 Z" fill="#3f6f3a"/>
+  <path d="M0 380 Q256 320 512 380 L512 512 L0 512 Z" fill="#5d9a3e"/>
+  <path d="M60 440 Q256 400 452 440" stroke="#4a86b0" stroke-width="22" fill="none" stroke-linecap="round"/>
+  <rect x="196" y="300" width="120" height="86" fill="#e6d6b0"/>
+  <path d="M180 306 L256 238 L332 306 Z" fill="#a65232"/>
+  <rect x="242" y="338" width="28" height="48" fill="#5b3a22"/>
+  <rect x="290" y="250" width="16" height="36" fill="#8a867d"/>
+</svg>

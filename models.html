@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>Sürgün — model vitrini</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #c6e0ef; font-family: system-ui, sans-serif; overflow: hidden; }
+      #view { position: fixed; inset: 0; }
+      #bar { position: fixed; left: 8px; right: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+      #bar button { min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #6b5036; background: #f3e7cf; color: #3b2a1a; font-size: 14px; }
+      #bar button.active { background: #8a6038; color: #fff; }
+      #info { position: fixed; top: 8px; left: 8px; background: #0008; color: #fff; padding: 6px 10px; border-radius: 8px; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <div id="view"></div>
+    <div id="info"></div>
+    <div id="bar"></div>
+    <script type="module" src="/src/dev/model-viewer.ts"></script>
+  </body>
+</html>

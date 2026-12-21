@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+reports/
+*.log
+.DS_Store
+.vscode/
+.claude/settings.local.json
+
+# Ham görsel paketi (yalnızca işlenmiş çıktılar public/sprites altında yayınlanır)
+surgun-gorsel-paketi/

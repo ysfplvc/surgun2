@@ -42,6 +42,7 @@ it('girintili tarlada ekim ve biçim yarım karo ilerler, geometri sabit kalır'
   const cells = new CellView();
   cells.visible.fill(1);
   const sets: CulledInstances[] = [];
+  const count = (g: CulledInstances) => (g.group.children[0] as THREE.InstancedMesh).count;
   const view = new CropsView(map, broadleafModels()[0]!, (geo, mat, shadow, cap) => {
     const batch = new CulledInstances(geo, mat, shadow, cap);
     sets.push(batch);
@@ -58,41 +59,36 @@ it('girintili tarlada ekim ve biçim yarım karo ilerler, geometri sabit kalır'
   b.field!.sownTiles = 1.5;
   s.tick = 11 * TICKS_PER_MONTH;
   const winter = frame();
-  expect(winter[0]!.count).toBe(3);
-  expect(winter[2]!.count).toBe(0);
+  expect(count(view.shoots[1]!) + count(view.ears[1]!)).toBe(0);
   b.field!.stage = 'growing';
   s.tick = 0;
   const young = frame();
-  expect(young[0]!.count).toBe(3);
-  expect(young[2]!.count).toBe(3);
+  expect(count(view.shoots[1]!)).toBe(3);
   const pos = new THREE.Matrix4();
-  young[0]!.getMatrixAt(2, pos);
-  expect(pos.elements[12] + mapSize() / 2).toBe(9.5);
-  expect(pos.elements[14] + mapSize() / 2).toBe(11.25);
+  young[sets.indexOf(view.shoots[1]!)]!.getMatrixAt(2, pos);
+  expect(pos.elements[12] + mapSize() / 2).toBeCloseTo(9.5, 1);
+  expect(pos.elements[14] + mapSize() / 2).toBeCloseTo(11.25, 1);
   b.field!.stage = 'ripe';
   b.field!.sownTiles = 3;
   b.field!.harvestedTiles = 1;
   s.tick = 6 * TICKS_PER_MONTH;
   const ripe = frame();
-  expect(ripe[0]!.count).toBe(6);
-  expect(ripe[2]!.count).toBe(2);
-  expect(ripe[4]!.count).toBe(4);
+  // Biçilen karoda anız, biçilmekte olanda tek tek saplar, sıradakinde dik başaklar.
+  expect(count(view.stubble)).toBe(2);
+  expect(count(view.ears[1]!)).toBe(2);
+  expect(count(view.clumps)).toBe(16);
   ripe.forEach((m, k) => expect(m.geometry).toBe(base[k]));
   const orchard = createBuilding(s, 'orchard', true, { x: 20, y: 20, rot: 0 });
   orchard.stock = 1;
-  expect(frame().at(-1)!.count).toBe(9);
+  const trees = () => {
+    frame();
+    return [view.bark, view.crowns, view.blooms, view.apples].map(count);
+  };
+  expect(trees()).toEqual([9, 9, 0, 9]);
   s.tick = 10 * TICKS_PER_MONTH;
-  expect(
-    frame()
-      .slice(-4)
-      .map((m) => m.count),
-  ).toEqual([9, 0, 0, 0]);
+  expect(trees()).toEqual([9, 0, 0, 0]);
   s.tick = TICKS_PER_MONTH;
-  expect(
-    frame()
-      .slice(-4)
-      .map((m) => m.count),
-  ).toEqual([9, 9, 9, 0]);
+  expect(trees()).toEqual([9, 9, 9, 0]);
   view.dispose();
   for (const mesh of ripe) {
     mesh.dispose();

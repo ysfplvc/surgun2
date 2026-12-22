@@ -266,7 +266,7 @@ function modelFor(type: BuildingType, r: Rect, bd: Building, map: WorldMap, b: B
       granary(b, bd.id);
       break;
     case 'field':
-      fieldModel(b, w, d, bd);
+      fieldModel(b, w, d, bd, !live);
       break;
     case 'mill': {
       mill(b, bd.id);
@@ -405,15 +405,15 @@ function modelFor(type: BuildingType, r: Rect, bd: Building, map: WorldMap, b: B
   }
 }
 
-function fieldModel(b:B,w:number,d:number,bd:Building):void {
-  // Sınır ve nadas toprağı sabit kalır. Karıklar ve canlı ekinler CropsView'da.
+function fieldModel(b:B,w:number,d:number,bd:Building,preview:boolean):void {
+  // Sınır ve nadas toprağı sabit kalır. Canlı ekinler CropsView'da.
   const size=mapSize(),mask=bd.mask?new Set(bd.mask):undefined;
   const inside=(i:number,j:number)=>i>=0&&j>=0&&i<w&&j<d&&(!mask||mask.has((bd.y+j)*size+bd.x+i));
-  if(!mask)b.add(GEO.box,M.soilFallow,[w-.045,.032,d-.045]);
+  // Toprak arazide boyanır (FieldGround). Levha yalnızca küçük resimde ve vitrinde vardır.
+  if(preview)b.add(GEO.box,M.soilFallow,[w-.045,.032,d-.045]);
   for(let j=0;j<d;j++)for(let i=0;i<w;i++){
     if(!inside(i,j))continue;
     const x=i-w/2+.5,z=j-d/2+.5;
-    if(mask)b.add(GEO.box,M.soilFallow,[1,.032,1],[x,0,z]);
     for(const side of [-1,1]){
       if(!inside(i,j+side)){
         const edge=z+side*.452;

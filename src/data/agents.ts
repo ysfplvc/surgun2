@@ -50,6 +50,9 @@ export const STAY = {
   drop: { base: 5, random: 0 },
 } as const satisfies Record<string, StayRange>;
 
+/** Hedefe yol yoksa köylü en çok bu kadar bekleyip yeni iş seçer (tick). */
+export const UNREACHABLE_STAY = 15;
+
 /** Boştaki işçi, biriken yığın varken de kaç turdan birinde ev işine gider (hep taşımasın). */
 export const LABORER_REST_EVERY = 8;
 /** Ev işlerinde suya gitme / erzak alma olasılık eşikleri (kalanı meydan ya da yakacak). */

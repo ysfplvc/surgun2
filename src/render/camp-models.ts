@@ -439,7 +439,7 @@ export function firewoodSplitter(b: B, seed: number): void {
 
 /** Taş ocağı: basamaklı kaya yüzü (üstü çimenli), ahşap vinç ve asılı blok, kesme taş yığınları, moloz, el arabası. */
 export function quarry(b: B, seed: number): void {
-  b.add(GEO.box, M.gravel, [2.8, 0.03, 2.8]);
+  // Zemin arazinin kendisidir (kaya ve çiğnenmiş toprak GroundWear'dan gelir); düz levha yok.
   // Basamaklı kaya yüzü (arkada)
   const tiers: [number, number, number][] = [
     [-1.45, -1.02, 1.05],

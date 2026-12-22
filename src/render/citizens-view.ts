@@ -39,6 +39,8 @@ export function farmAction(stage: FieldState['stage'], crop: FieldState['crop'],
 const PATH_MS_PER_FRAME = 4;
 const MAX_PATHS_PER_FRAME = 24;
 const CAPACITY = 2048;
+/** Geride kalan köylünün en hızlı yürüyüşü (karo / tick; olağan 0,18). */
+const MAX_STRIDE = 0.36;
 /** Çarpışma: bu yakınlıktaki (karo) yürüyen köylüler yana kayar; en fazla kayma. */
 const PERSONAL_SPACE = 0.42;
 const MAX_SIDESTEP = 0.3;
@@ -54,6 +56,14 @@ type Gate = NonNullable<ReturnType<typeof entranceOf>> & {
   bottom: number;
 };
 type Waypoint = Tile & { lift?: number };
+/** Yol isteği: hedef karo, varsa girilecek kapı ve son duruş noktası. */
+interface Goal {
+  x: number;
+  y: number;
+  gate?: Gate;
+  end?: { x: number; z: number };
+  from: AgentPoint;
+}
 interface WorldPosition {
   id: number;
   x: number;
@@ -82,14 +92,20 @@ interface View {
   walking: boolean;
   working: boolean;
   leg: AgentLeg | null;
-  /** Yolu bulunmuş yolculuğun çıkış tick'i (-1: yok). */
-  pathFor: number;
-  pathStart: number;
-  inside: number;
-  detour: Tile[] | null;
-  detourGoal: number;
-  detourIndex: number;
+  /** Çizilen yolculuğun çıkış tick'i. */
+  depart: number;
+  /** Bu yolculuk için yol arandı (bulunamasa bile). */
+  planned: boolean;
+  /** Sırada bekleyen yol isteği. */
+  want: Goal | null;
+  /** Yolu bulunamayan hedef karo; yerleşim ya da iş değişene dek yeniden aranmaz. */
+  failed: number;
+  /** Henüz ekrana yerleştirilmedi (yeni köylü ya da yüklenen kayıt). */
+  fresh: boolean;
+  /** Gerçek konumdan başlayan yol; köylü bitirene dek yalnız bunu izler. */
   path: Waypoint[] | null;
+  /** Yolda alınan mesafe (`cum` biriminde). */
+  along: number;
   /** Yol düğümlerine kadar biriken yürüme maliyeti. */
   cum: number[];
   gait: GroundGait;
@@ -117,7 +133,6 @@ export class CitizensView {
   );
   private readonly crews = new Map<number, WorkCrew>();
   private readonly buildings = new Map<number, Building>();
-  readonly reapers: WorldPosition[] = [];
   private readonly visible: WorldPosition[] = [];
   private readonly unarmed: WorldPosition[] = [];
   private readonly clip = new THREE.Frustum();
@@ -223,7 +238,7 @@ export class CitizensView {
     this.crews.clear();
     this.buildings.clear();
     this.buckets.clear();
-    this.reapers.length = this.visible.length = this.unarmed.length = 0;
+    this.visible.length = this.unarmed.length = 0;
   }
 
   visibleAgents(excludeHunters = false): readonly WorldPosition[] {
@@ -242,13 +257,25 @@ export class CitizensView {
     if (state.layoutVersion !== this.layoutVersion || state.seed !== this.seed) {
       this.layoutVersion = state.layoutVersion;
       this.seed = state.seed;
+      const old = this.grids.blocking;
       this.grids = layoutGrids(state);
-      // Yerleşim değişti: yollar yeniden bulunur.
+      // Yerleşim değişti: yollar bulunulan yerden yeniden bulunur.
       for (const a of this.agents.values()) {
-        a.pathFor = -1;
-        a.detourGoal = -1;
-        a.arrived = false;
+        a.planned = a.arrived = false;
+        a.path = a.want = null;
+        a.failed = -1;
+        const i = Math.floor(a.z) * mapSize() + Math.floor(a.x);
+        const id = this.grids.blocking[i];
+        if (!id || old[i] === id) continue;
+        // İnşaat köylünün üstüne kondu: en yakın boş karoya çıkar.
+        const free = this.nearestWalkable(a.x, a.z);
+        if (!free) continue;
+        a.x = free.x + 0.5;
+        a.z = free.y + 0.5;
+        a.y = 0;
+        a.hidden = false;
       }
+      this.pending.length = 0;
       this.crews.clear();
       this.buildings.clear();
       this.gates.clear();
@@ -276,6 +303,7 @@ export class CitizensView {
     if (this.now < state.tick - 2 || this.now > state.tick + 2) this.now = state.tick;
     this.now = Math.min(Math.max(this.now, state.tick), state.tick + 1);
     const gameDt = dt * speed;
+    this.servePending(state);
 
     for (const crew of this.crews.values()) {
       crew.size = 0;
@@ -294,7 +322,6 @@ export class CitizensView {
       const ag = c.agent;
       if (!ag) continue;
       let v = this.agents.get(c.id);
-      const first = !v;
       if (!v) {
         const phase = tileHash(c.id, state.seed, 12) * 6.28;
         v = {
@@ -307,13 +334,13 @@ export class CitizensView {
           walking: false,
           working: false,
           leg: null,
-          pathFor: -1,
-          pathStart: 0,
-          inside: 0,
-          detour: null,
-          detourGoal: -1,
-          detourIndex: 0,
+          depart: ag.depart,
+          planned: false,
+          want: null,
+          failed: -1,
+          fresh: true,
           path: null,
+          along: 0,
           cum: [],
           gait: new GroundGait(),
           work: phase,
@@ -345,9 +372,7 @@ export class CitizensView {
       const job = c.jobBuildingId !== null ? this.buildings.get(c.jobBuildingId) : undefined;
       v.role = job ? professions[job.type] : undefined;
       v.time += gameDt;
-      const ox = v.x, oz = v.z;
-      this.place(state, v, ag.from, ag.leg, ag.depart, ag.arrive, gameDt, first);
-      this.guardMove(v, ox, oz, gameDt, first);
+      this.place(state, v, ag.from, ag.leg, ag.depart, ag.arrive, gameDt);
     }
     for (const [id, a] of this.agents) if (a.frame !== this.frame) this.agents.delete(id);
     this.avoid(gameDt);
@@ -379,12 +404,159 @@ export class CitizensView {
     else path.push(...points);
   }
 
-  private place(state: GameState, v: View, from: AgentPoint, leg: AgentLeg | null, depart: number, arrive: number, gameDt: number, first: boolean) {
-    if (v.leg !== leg || (state.tick < arrive && v.arrived)) {
-      v.arrived = false;
-      v.pathFor = -1;
-      v.detourGoal = -1;
-      v.lastHit = -1;
+  private nearestWalkable(x: number, z: number): Tile | null {
+    const cx = Math.floor(x),
+      cz = Math.floor(z);
+    for (let r = 0; r < mapSize(); r++) {
+      let best: Tile | null = null,
+        near = Infinity;
+      for (let j = cz - r; j <= cz + r; j++)
+        for (let i = cx - r; i <= cx + r; i++) {
+          if (Math.max(Math.abs(j - cz), Math.abs(i - cx)) !== r || !isWalkable(this.map, this.grids, i, j)) continue;
+          const d = Math.hypot(i + 0.5 - x, j + 0.5 - z);
+          if (d < near) {
+            near = d;
+            best = { x: i, y: j };
+          }
+        }
+      if (best) return best;
+    }
+    return null;
+  }
+
+  // ---------- Yol istekleri ----------
+
+  /** İlk gelen ilk bulur: kalabalık köyde hep aynı köylüler beklemez. */
+  private readonly pending: View[] = [];
+
+  private canPlan() {
+    return this.pathBudget > 0 && performance.now() < this.pathDeadline;
+  }
+
+  private request(state: GameState, v: View, goal: Goal) {
+    v.want = goal;
+    if (!this.pending.length && this.canPlan()) this.plan(state, v);
+    else this.pending.push(v);
+  }
+
+  private servePending(state: GameState) {
+    let n = 0;
+    while (n < this.pending.length && this.canPlan()) {
+      const v = this.pending[n++]!;
+      if (v.want && this.agents.get(v.id) === v) this.plan(state, v);
+    }
+    this.pending.splice(0, n);
+  }
+
+  /** Köylünün gerçek konumundan hedefe duvarlardan geçmeyen tek bir yol kurar. */
+  private plan(state: GameState, v: View) {
+    const goal = v.want!;
+    v.want = null;
+    v.planned = true;
+    v.path = null;
+    v.along = 0;
+    const n = mapSize(),
+      { map, grids } = this;
+    const search = (origin: Tile) => {
+      this.pathBudget--;
+      return findPath(map, grids, origin, goal, 25000, this.walk) as Waypoint[] | null;
+    };
+    const tile = { x: Math.floor(v.x), y: Math.floor(v.z) };
+    const { from } = goal;
+    const exit = v.fresh ? this.gate(from) : this.gates.get(grids.blocking[tile.y * n + tile.x]!);
+    let origin: Tile = tile;
+    if (exit) origin = { x: exit.outsideX, y: exit.outsideY };
+    else if (!isWalkable(map, grids, tile.x, tile.y)) {
+      // İskele ucu, avlu ya da şantiye üstü: önce geldiği açık karoya döner.
+      const close = Math.hypot(from.x + 0.5 - v.x, from.y + 0.5 - v.z) < 7 && isWalkable(map, grids, from.x, from.y);
+      origin = close ? from : (this.nearestWalkable(v.x, v.z) ?? tile);
+    }
+    let path = search(origin);
+    let leaving = exit,
+      jump = false;
+    if (!path && (origin.x !== from.x || origin.y !== from.y)) {
+      // Kapanmış bir köşede kaldıysa simülasyonun bildiği çıkış noktasından devam eder.
+      path = search(from);
+      jump = !!path;
+      leaving = undefined;
+    }
+    if (!path) {
+      v.failed = goal.y * n + goal.x;
+      return;
+    }
+    if (leaving) this.approach(path, leaving, true);
+    if (jump) {
+      v.x = from.x + 0.5;
+      v.z = from.y + 0.5;
+      v.y = 0;
+    } else if (!v.fresh) {
+      const here: Waypoint = { x: v.x - 0.5, y: v.z - 0.5 };
+      if (v.y > 0.01) here.lift = v.y;
+      if (leaving || origin !== tile) path.unshift(here);
+      else path[0] = here;
+    }
+    if (goal.gate) this.approach(path, goal.gate, false);
+    if (goal.end) path.push({ x: goal.end.x - 0.5, y: goal.end.z - 0.5 });
+    if (path.length < 2) path.push({ x: goal.x, y: goal.y });
+    v.path = path;
+    v.cum = cumulative(path, grids, this.walk);
+    if (v.fresh) {
+      const a = state.citizens.find((c) => c.id === v.id)?.agent;
+      if (a) v.along = v.cum[v.cum.length - 1]! * THREE.MathUtils.clamp((this.now - a.depart) / Math.max(1, a.arrive - a.depart), 0, 1);
+      v.fresh = false;
+    }
+  }
+
+  /** Yolu izler. Süre yetmezse adımlarını hızlandırır, bitirmeden başka yere yönelmez. */
+  private follow(v: View, gameDt: number, arrive: number) {
+    const path = v.path!,
+      total = v.cum[v.cum.length - 1]!;
+    const ticks = gameDt * TICKS_PER_REAL_SECOND_AT_1X,
+      left = total - v.along,
+      time = arrive - this.now;
+    v.along = Math.min(total, v.along + Math.min(MAX_STRIDE * ticks, time > 0 ? left * Math.min(1, ticks / time) : Infinity));
+    let i = 1;
+    while (i < path.length - 1 && v.cum[i]! < v.along) i++;
+    const a = path[i - 1]!,
+      b = path[i]!;
+    const seg = v.cum[i]! - v.cum[i - 1]!;
+    const f = seg > 0 ? Math.min(1, (v.along - v.cum[i - 1]!) / seg) : 1;
+    if (a.lift !== undefined || b.lift !== undefined) {
+      v.threshold = true;
+      v.side = v.sideWant = 0;
+    }
+    const x = a.x + 0.5 + (b.x - a.x) * f,
+      z = a.y + 0.5 + (b.y - a.y) * f;
+    const dx = x - v.x,
+      dz = z - v.z;
+    if (Math.hypot(dx, dz) > 1e-4) this.turnTo(v, Math.atan2(-dz, dx), gameDt);
+    v.x = x;
+    v.z = z;
+    v.y = (a.lift ?? 0) * (1 - f) + (b.lift ?? 0) * f;
+    v.hidden = v.working = false;
+    v.walking = true;
+    if (v.along >= total - 1e-6) v.path = null;
+  }
+
+  /** Yerel işte düz çizgi yeterli mi? Kendi binasının avlusuna girilir, duvarı kesilmez. */
+  private direct(v: View, x: number, z: number, own: number, gate: Gate | undefined, open: boolean) {
+    const n = mapSize(),
+      d = Math.hypot(x - v.x, z - v.z);
+    if (d < 0.02) return true;
+    const inOwn = (px: number, pz: number) => own > 0 && this.grids.blocking[Math.floor(pz) * n + Math.floor(px)] === own;
+    const inside = inOwn(v.x, v.z);
+    if (gate && !inside) return false;
+    if (!open && d > 3) return false;
+    return !this.wall(v.x, v.z, x, z, inside || open || inOwn(x, z) ? own : 0);
+  }
+
+  private place(state: GameState, v: View, from: AgentPoint, leg: AgentLeg | null, depart: number, arrive: number, gameDt: number) {
+    const first = v.fresh;
+    if (v.leg !== leg || v.depart !== depart) {
+      v.arrived = v.planned = false;
+      v.path = v.want = null;
+      v.failed = v.lastHit = -1;
+      v.depart = depart;
     }
     v.leg = leg;
     const pose = v.pose;
@@ -392,7 +564,27 @@ export class CitizensView {
     pose.chat = pose.warm = pose.climb = pose.sow = pose.harvest = pose.foundation = false;
     v.threshold = false;
     v.local = v.working = false;
-    if (!leg || state.tick >= arrive || arrive <= depart) {
+    const travelling = !!leg && state.tick < arrive && arrive > depart;
+    if (travelling && !v.planned && !v.want) this.request(state, v, { x: leg.to.x, y: leg.to.y, gate: leg.kind === 'site' ? undefined : this.gate(leg.to), from });
+    if (v.want && (travelling || !first)) {
+      // Arama sırası bekleniyor. Yeni yüklenen köylü yeri belli olana dek görünmez.
+      v.walking = false;
+      if (first) v.hidden = true;
+      return;
+    }
+    if (v.path) {
+      this.follow(v, gameDt, travelling ? arrive : 0);
+      return;
+    }
+    if (travelling) {
+      // Yolun sonunda bekler ya da yol yok: duvardan kestirme yapmaz.
+      v.walking = false;
+      if (first) v.fresh = v.hidden = false;
+      return;
+    }
+    v.want = null;
+    v.fresh = false;
+    {
       const at = leg ? leg.to : from;
       const building = leg?.place != null ? this.buildings.get(leg.place) : at.b !== null ? this.buildings.get(at.b) : undefined;
       const siteLeg = leg?.kind === 'site' || leg?.act === 'hammer';
@@ -445,7 +637,8 @@ export class CitizensView {
           const n = mapSize(),
             z = Math.floor(tile / n);
           const dir = tiles[index + 1] === tile - 1 || tiles[index - 1] === tile + 1 ? -1 : 1;
-          station.x = (tile % n) + 0.5 + dir * ((progress - index - 0.5) * 0.66 - 0.1);
+          // Biçilen hattın hemen gerisinde kalır; karodan karoya kesintisiz ilerler.
+          station.x = (tile % n) + 0.5 + dir * (progress - index - (task === 'cut' ? 0.86 : 0.6));
           station.z = z + 0.5;
           station.heading = dir === 1 ? 0 : Math.PI;
           station.y = 0.063;
@@ -458,6 +651,17 @@ export class CitizensView {
       const tx = station ? station.x : (gate?.x ?? at.x + 0.5),
         tz = station ? station.z : (gate?.y ?? at.y + 0.5),
         ty = station ? station.y : (gate?.lift ?? 0);
+      const own = building?.id ?? at.b ?? 0;
+      if (!first && !this.direct(v, tx, tz, own, station ? undefined : gate, route.field || leg?.act === 'fish')) {
+        const n = mapSize();
+        let goal: Tile = { x: Math.floor(tx), y: Math.floor(tz) };
+        if (gate && !station) goal = { x: gate.outsideX, y: gate.outsideY };
+        else if (!isWalkable(this.map, this.grids, goal.x, goal.y)) goal = { x: at.x, y: at.y };
+        v.walking = false;
+        if (v.failed !== goal.y * n + goal.x) this.request(state, v, { ...goal, gate: station ? undefined : gate, end: { x: tx, z: tz }, from: at });
+        else if (local) route.advance(gameDt, true);
+        return;
+      }
       const dx = tx - v.x,
         dz = tz - v.z,
         dy = ty - v.y;
@@ -512,61 +716,7 @@ export class CitizensView {
         v.work += gameDt * (farming ? 1.85 : 1);
         pose.act = act;
       }
-      return;
     }
-    v.arrived = false;
-    v.y = Math.max(0, v.y - gameDt * 1.5);
-    v.hidden = false;
-    v.working = false;
-    v.walking = true;
-    if (v.pathFor !== depart && this.pathBudget > 0 && performance.now() < this.pathDeadline) {
-      this.pathBudget--;
-      v.pathFor = depart;
-      // Yeniden planlama gerçek konumdan başlar. İlk çizimde kayıtlı yolun zamanını koru.
-      const start = this.gate(from);
-      const origin = first || (start && v.inside === from.b) ? from : { x: Math.floor(v.x), y: Math.floor(v.z) };
-      v.pathStart = first ? depart : Math.max(depart, state.tick);
-      v.path = findPath(this.map, this.grids, origin, leg.to, 25000, this.walk);
-      if (v.path) {
-        const end = leg.kind === 'site' ? undefined : this.gate(leg.to);
-        if (start && origin === from) this.approach(v.path, start, true);
-        if (end) this.approach(v.path, end, false);
-      }
-      v.cum = v.path ? cumulative(v.path, this.grids, this.walk) : [];
-    }
-    const p = Math.min(1, Math.max(0, (this.now - v.pathStart) / Math.max(1, arrive - v.pathStart)));
-    let nx: number;
-    let nz: number;
-    const path = v.pathFor === depart ? v.path : null;
-    if (path && path.length >= 2) {
-      const total = v.cum[v.cum.length - 1]!;
-      const want = p * total;
-      let i = 1;
-      while (i < path.length - 1 && v.cum[i]! < want) i++;
-      const a = path[i - 1]!;
-      const b = path[i]!;
-      const seg = v.cum[i]! - v.cum[i - 1]!;
-      const f = seg > 0 ? (want - v.cum[i - 1]!) / seg : 1;
-      v.y = (a.lift ?? 0) * (1 - f) + (b.lift ?? 0) * f;
-      if (a.lift !== undefined || b.lift !== undefined) {
-        v.threshold = true;
-        v.side = v.sideWant = 0;
-      }
-      nx = a.x + 0.5 + (b.x - a.x) * f;
-      nz = a.y + 0.5 + (b.y - a.y) * f;
-    } else {
-      // Arama beklerken veya yol yoksa duvar içinden doğrudan hedefe yönelme.
-      v.walking = false;
-      return;
-    }
-    const dx = nx - v.x,
-      dz = nz - v.z;
-    const moved = Math.hypot(dx, dz);
-    if (moved > 1e-4) this.turnTo(v, Math.atan2(-dz, dx), gameDt);
-    // Yerel vardiyadan ana rotaya dönerken kapıya ışınlanma.
-    const fraction = first || moved < 0.02 ? 1 : Math.min(1, (gameDt * 3.6) / moved);
-    v.x += dx * fraction;
-    v.z += dz * fraction;
   }
 
   /**
@@ -635,83 +785,6 @@ export class CitizensView {
     return 0;
   }
 
-  private guardMove(v: View, x: number, z: number, dt: number, first: boolean) {
-    const l = v.leg;
-    const dest = l && l.kind !== 'site' && this.gate(l.to) ? l.to.b ?? 0 : 0;
-    const gate = this.gates.get(dest);
-    const here = this.wall(x,z,x,z);
-    if (v.inside && !this.gates.has(v.inside)) v.inside = 0;
-    if (first && gate && (v.hidden || v.local || v.threshold) && this.wall(v.x,v.z,v.x,v.z) === dest) {
-      v.inside = dest;
-      return;
-    }
-    if (here && !v.inside) {
-      // İnşaat mevcut konumun üstüne kondu. En yakın boş karoya çıkar.
-      const n = mapSize();
-      for (let r = 0; r < n; r++) {
-        for (let j = Math.floor(z)-r; j <= Math.floor(z)+r; j++)
-          for (let i = Math.floor(x)-r; i <= Math.floor(x)+r; i++) {
-            if (Math.max(Math.abs(j-Math.floor(z)), Math.abs(i-Math.floor(x))) !== r || !isWalkable(this.map,this.grids,i,j)) continue;
-            v.x = i + 0.5; v.z = j + 0.5; v.pathFor = -1; v.hidden = false;
-            return;
-          }
-      }
-    }
-    if (first && !this.wall(v.x,v.z,v.x,v.z)) return;
-    let tx = v.x, tz = v.z;
-    let permit = v.inside;
-    const exit = this.gates.get(permit);
-    if (exit && (dest !== permit || this.wall(tx,tz,tx,tz) !== permit)) {
-      // Önce içeriden eşiğe, sonra kapının önüne.
-      const aligned = Math.abs(exit.east ? z - exit.y : x - exit.x) < 0.02;
-      tx = aligned && exit.east ? exit.right + 0.18 : exit.x;
-      tz = aligned && !exit.east ? exit.bottom + 0.18 : exit.y;
-      v.hidden = false;
-    } else if (!permit && gate && (v.threshold || v.local || v.hidden) && this.wall(tx,tz,tx,tz) === dest) {
-      const aligned = gate.east ? x >= gate.right && Math.abs(z-gate.y) < 0.08 : z >= gate.bottom && Math.abs(x-gate.x) < 0.08;
-      if (aligned) {
-        permit = dest;
-        tx = gate.x; tz = gate.y;
-      } else {
-        tx = gate.east ? gate.right + 0.5 : gate.x;
-        tz = gate.east ? gate.y : gate.bottom + 0.5;
-      }
-    }
-    if (this.wall(x,z,tx,tz,permit)) {
-      // Yerel iş, kaçınma veya atlanan kare yüzünden rota köşe kesiyorsa A* ile dolaş.
-      const goalX = Math.floor(v.local ? v.route.target.x : l?.to.x ?? tx);
-      const goalZ = Math.floor(v.local ? v.route.target.z : l?.to.y ?? tz);
-      const gx = gate ? gate.outsideX : goalX, gz = gate ? gate.outsideY : goalZ;
-      const key = gz * mapSize() + gx;
-      if (v.detourGoal !== key && this.pathBudget > 0 && performance.now() < this.pathDeadline) {
-        this.pathBudget--;
-        v.detourGoal = key;
-        v.detour = findPath(this.map,this.grids,{x: Math.floor(x), y: Math.floor(z)}, {x:gx,y:gz},25000,this.walk);
-        v.detourIndex = 0;
-      }
-      tx = x; tz = z;
-      if (v.detourGoal === key && v.detour) {
-        while (v.detourIndex < v.detour.length) {
-          const p = v.detour[v.detourIndex]!;
-          if (Math.hypot(p.x + 0.5-x,p.y + 0.5-z) < 0.04) { v.detourIndex++; continue; }
-          if (!this.wall(x,z,p.x+0.5,p.y+0.5,permit)) { tx = p.x+0.5; tz = p.y+0.5; }
-          break;
-        }
-      }
-      v.working = false; v.pose.act = null; v.pose.sow = v.pose.harvest = false;
-      v.hidden = false;
-    }
-    if (tx !== v.x || tz !== v.z) {
-      const dist = Math.hypot(tx-x,tz-z);
-      const k = dist ? Math.min(1,dt*3.6/dist) : 0;
-      v.x = x + (tx-x)*k; v.z = z + (tz-z)*k;
-      v.walking = dist > 0.001;
-      if (v.walking) this.turnTo(v,Math.atan2(z-tz,tx-x),dt);
-      if (!gate || Math.hypot(v.x-gate.x,v.z-gate.y) > 0.01) v.hidden = false;
-    }
-    v.inside = permit && this.wall(v.x,v.z,v.x,v.z) === permit ? permit : 0;
-  }
-
   private turnTo(a: View, want: number, dt: number): void {
     let diff = want - a.heading;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
@@ -742,7 +815,7 @@ export class CitizensView {
       batch.mesh.material = g === md.simpleBody || g === md.simpleLeg || g === md.simpleArm ? this.plain : mat;
       batch.mesh.castShadow = !low && this.pixels > 19;
     }
-    this.reapers.length = this.visible.length = this.unarmed.length = this.contact.n = 0;
+    this.visible.length = this.unarmed.length = this.contact.n = 0;
     const shade = this.contact.mesh.material as THREE.MeshBasicMaterial;
     shade.opacity = high ? 0.49 : 0.32;
     let n = 0;
@@ -759,7 +832,6 @@ export class CitizensView {
       n++;
       const app = a.app,
         input = a.pose;
-      if (input.harvest) this.reapers.push(w);
       const px = this.pixels * app.scale;
       const level = low || px < 17 ? 0 : high && px > 36 ? 2 : 1;
       input.walking = a.walking;

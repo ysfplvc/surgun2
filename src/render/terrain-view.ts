@@ -206,7 +206,9 @@ export class TerrainView {
     this.texture.colorSpace = THREE.SRGBColorSpace;
     this.water = waterField(map);
     const surface = new ShoreSurface(map, this.water);
-    this.groundMat = groundMaterial(this.texture, WATER_Y, this.contacts.texture, this.wear.texture);
+    const deciduous = broadleafModels();
+    this.crops = new CropsView(map, { trunk: orchardWood(), crown: deciduous[0]!.crown }, this.addCulled.bind(this));
+    this.groundMat = groundMaterial(this.texture, WATER_Y, this.contacts.texture, this.wear.texture, this.crops.ground);
     const ground = new THREE.Mesh(buildGroundGeometry(surface, BED_Y), this.groundMat);
     ground.receiveShadow = true;
     ground.name = 'ground';
@@ -227,9 +229,7 @@ export class TerrainView {
         crown: this.addCulled(md.crown, crownMat, true, tileCount()),
       }));
     this.conifers = treeSets(coniferModels(), NATURE.needles);
-    const deciduous = broadleafModels();
     this.broadleaves = treeSets(deciduous, NATURE.leaves);
-    this.crops = new CropsView(map, { trunk: orchardWood(), crown: deciduous[0]!.crown }, this.addCulled.bind(this));
     this.stumps = stumpModels().map((g) => this.addCulled(g, NATURE.stump, false, tileCount()));
     this.bushes = bushModels().map((g) => this.addCulled(g, NATURE.bush, true, 2500));
 
@@ -296,9 +296,9 @@ export class TerrainView {
    * Ağaçları, yolları ve köprüleri durumla eşler. Ucuz bir anahtarla yalnızca
    * yerleşim, orman ya da ay değiştiğinde yeniden kurulur.
    */
-  sync(state: GameState, dockContacts: readonly THREE.Vector3[], wet = false): void {
+  sync(state: GameState, dockContacts: readonly THREE.Vector3[], wet = false, dt = 0): void {
     this.wet = wet;
-    this.crops.sync(state, this.far && this.quality === 'high' ? 'medium' : this.quality, wet);
+    this.crops.sync(state, this.far && this.quality === 'high' ? 'medium' : this.quality, wet, dt);
     this.wild.sync(state);
     this.syncRocks(state);
     const felled = Object.keys(state.trees.felled);

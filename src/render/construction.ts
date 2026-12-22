@@ -13,7 +13,7 @@ type Point = [number, number, number];
 const openSites = new Set<BuildingType>(['town_square', 'field', 'pasture', 'orchard', 'stockpile', 'cemetery', 'quarry', 'tent', 'clay_pit', 'market']);
 
 /** Ölçü kazıkları ve aralarında hafifçe sarkan ipler. Tarlada sadece dış kenarlar. */
-function ground(b: ModelBuilder, plan: Assembly, r: Rect, tiles: number[] | undefined, low: boolean): void {
+function ground(b: ModelBuilder, plan: Assembly, r: Rect, tiles: number[] | undefined, low: boolean, field: boolean): void {
   const x = r.w / 2, z = r.h / 2;
   const stakes = new Set<string>();
   function stake(px: number, pz: number) {
@@ -43,12 +43,19 @@ function ground(b: ModelBuilder, plan: Assembly, r: Rect, tiles: number[] | unde
     const shape = new Set(tiles);
     for (const k of tiles) {
       const a = k % r.w - x, c = Math.floor(k / r.w) - z;
-      plan.interval(0, 0.997);
-      b.add(GEO.box, M.soilFallow, [1, 0.023, 1], [a + 0.5, 0, c + 0.5]);
       if (!shape.has(k - r.w)) line(a, c, a + 1, c);
       if (!shape.has(k + r.w)) line(a, c + 1, a + 1, c + 1);
       if (a === -x || !shape.has(k - 1)) line(a, c, a, c + 1);
       if (a === x - 1 || !shape.has(k + 1)) line(a + 1, c, a + 1, c + 1);
+    }
+    return;
+  }
+
+  // Tarlanın toprağını arazi gölgelendiricisi boyar; yalnızca kazık ve ip çekilir.
+  if (field) {
+    for (const side of [-1, 1]) {
+      line(-x, side * z, x, side * z);
+      line(side * x, -z, side * x, z);
     }
     return;
   }
@@ -204,12 +211,13 @@ interface SiteShape {
   upgrade: boolean;
   low: boolean;
   bricks: boolean;
+  field: boolean;
 }
 
-function makeKit(r: Rect, model: Assembly, { tiles, height, open, mill, upgrade, low, bricks }: SiteShape): THREE.BufferGeometry {
+function makeKit(r: Rect, model: Assembly, { tiles, height, open, mill, upgrade, low, bricks, field }: SiteShape): THREE.BufferGeometry {
   const plan = new Assembly();
   const b = new ModelBuilder(plan);
-  ground(b, plan, r, tiles, low);
+  ground(b, plan, r, tiles, low, field);
   if (tiles?.length) {
     const corner = tiles[0]!;
     const x = corner % r.w - r.w / 2, z = Math.floor(corner / r.w) - r.h / 2;
@@ -274,7 +282,7 @@ export class ConstructionSite {
     this.deck = open ? 0 : height * 0.71;
     const tiles = bd.mask?.map(i => (Math.floor(i / mapSize()) - r.y) * r.w + i % mapSize() - r.x);
     const bricks = !!this.cost.bricks && !this.cost.stone;
-    const shape = { tiles, height, open, mill: bd.type === 'mill', upgrade: !!bd.upgrade, low, bricks };
+    const shape = { tiles, height, open, mill: bd.type === 'mill', upgrade: !!bd.upgrade, low, bricks, field: bd.type === 'field' };
     this.key = JSON.stringify([r.w, r.h, shape, assembly.base, assembly.hasFrame, assembly.trusses]);
     let kit = kits.get(this.key);
     if (!kit) {

@@ -1,4 +1,5 @@
 import { FOOD_IDS, FOODS } from '../../data/resources';
+import { shrinkHeaps } from '../heaps';
 import type { GameState } from '../state';
 import { granaryProtected } from '../storage';
 
@@ -28,6 +29,7 @@ export function monthlySpoilage(state: GameState): void {
       if (amount <= 0) continue;
       const lost = amount * FOODS[id].spoilOpen;
       p[id] = amount - lost;
+      shrinkHeaps(b, id, 1 - FOODS[id].spoilOpen);
       state.stats.foodSpoiled += lost;
     }
   }

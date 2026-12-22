@@ -9,6 +9,7 @@ import { isRipe, liveWildSpots, wildLeft } from '../sim/wild';
 import { tileHash, tileToWorldX, tileToWorldZ } from './coords';
 import { wildModels } from './animal-models';
 import { lambert } from './kit';
+import { crownFruit, FRUIT_ON_TREE } from './fruit';
 import { CulledInstances, type CellView } from './culled';
 import { orchardWood, broadleafModels, bushModels, NATURE, rockModels } from './nature-models';
 
@@ -56,7 +57,7 @@ export class WildView {
     const tree = broadleafModels()[0]!;
     this.appleTrunks = mk(orchardWood(), NATURE.bark, 400);
     this.appleCrowns = mk(tree.crown, NATURE.leaves, 400);
-    this.apples = mk(wm.apples, FRUIT, 400, false);
+    this.apples = mk(crownFruit(tree.crown, 13, 0.125, [0xc63228, 0xb82c24, 0xf4aa34, 0xc63228]), FRUIT_ON_TREE, 400, false);
     this.mushrooms = mk(wm.mushrooms, FRUIT, 2500, false);
     this.herbs = mk(wm.herbs, FRUIT, 800, false);
     this.stones = rockModels().map((g) => mk(g, NATURE.rock, 200));

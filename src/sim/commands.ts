@@ -14,6 +14,7 @@ import { ORDER_MAX_SIDE } from '../data/wild';
 import { clearTile, hasSapling, hasTree } from './trees';
 import { afterRemoval, wildKindAt } from './wild';
 import { buildingTiles, costOf, layoutGrids, maxWorkersOf, placementProblem } from './placement';
+import { closeHeaps } from './heaps';
 import { fieldPaintPlan, setFieldTiles, type Tile } from './fields';
 import { bridgeCost, planRoad, roadLine } from './roads';
 import { findBuilding } from './queries';
@@ -196,6 +197,9 @@ export function paintField(state: GameState, a: Tile, b: Tile, remove: boolean):
       if (f.field) {
         delete f.field.sownByPlot;
         delete f.field.cutByPlot;
+        delete f.field.stubble;
+        closeHeaps(f);
+        if (f.heaps) f.heaps = f.heaps.filter((h) => !gone.has(h.tile));
         f.field.sownTiles *= share;
         f.field.harvestedTiles *= share;
       }
@@ -225,6 +229,8 @@ export function paintField(state: GameState, a: Tile, b: Tile, remove: boolean):
   const tf = target.field!;
   delete tf.sownByPlot;
   delete tf.cutByPlot;
+  delete tf.stubble;
+  closeHeaps(target);
   let soilSum = tf.soil * buildingTiles(target).length;
   let soilTiles = buildingTiles(target).length;
   for (const id of plan.merge) {
@@ -240,6 +246,10 @@ export function paintField(state: GameState, a: Tile, b: Tile, remove: boolean):
     for (const k in m.pile ?? {}) {
       const res = k as keyof NonNullable<typeof m.pile>;
       (target.pile ??= {})[res] = (target.pile[res] ?? 0) + (m.pile![res] ?? 0);
+    }
+    if (m.heaps) {
+      closeHeaps(m);
+      (target.heaps ??= []).push(...m.heaps);
     }
     target.desiredWorkers += m.desiredWorkers;
     for (const c of state.citizens) if (c.jobBuildingId === id) c.jobBuildingId = target.id;

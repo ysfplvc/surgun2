@@ -46,8 +46,3 @@ export function fieldTask(f: FieldState, month: number) {
 export function fieldIndex(b: Building, plot: number) {
   return plot * SIZE + Math.floor(plotProgress(b.field!, plot, b.field!.stage === 'ripe'));
 }
-
-export function pileTile(b: Building) {
-  const rows = fieldRows(b);
-  return rows[0]!;
-}

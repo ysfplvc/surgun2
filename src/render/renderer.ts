@@ -227,11 +227,10 @@ export class GameRenderer {
     this.applyLights(season, dt);
 
     w.buildings.sync(state);
-    w.terrain.sync(state, w.buildings.waterContacts,this.weather==='rain');
+    w.terrain.sync(state, w.buildings.waterContacts,this.weather==='rain',dt*speed);
     w.buildings.animate(dt, speed);
     this.isoCamera.update(dt);
     w.citizens.update(state,dt,speed,this.isoCamera.camera,this.container.clientHeight);
-    w.terrain.crops.bendAround(w.citizens.reapers);
     w.animals.update(state,dt,speed,w.citizens.visibleAgents(true),this.isoCamera.camera,this.quality);
     w.terrain.cull(this.isoCamera.camera);
     const f = this.isoCamera.focus;

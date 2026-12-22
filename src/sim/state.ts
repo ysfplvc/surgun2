@@ -269,7 +269,7 @@ export interface Agent {
    * Elde taşınan yük ve götürüldüğü bina (şantiye, depo ya da atölye). Şantiye yükü taşıyıcı
    * ölürse şantiyenin ayrılmış payına döner; öteki yükler stoğa döner (storage.returnLoad).
    */
-  load?: { res: ResourceId; n: number; to: number; from?: number; hh?: number } | null;
+  load?: { res: ResourceId; n: number; to: number; from?: number; hh?: number; /** Tarlada alındığı sepetin karosu. */ tile?: number } | null;
   /** Çalışma verimi (gün başında yazılır; iş yerinde ya da şantiyede geçen her tick bu kadar emek sayılır). */
   eff?: number;
 }
@@ -345,6 +345,8 @@ export interface Building {
   duty?: number;
   /** İş yerinde biriken, depoya taşınmayı bekleyen ürün. */
   pile?: Partial<Record<ResourceId, number>>;
+  /** Tarlada `pile`'daki ürünün durduğu yerler (sim/heaps.ts). Eski kayıtta yoktur. */
+  heaps?: FieldHeap[];
   /** Bu ay üretilen (yığına konan) mal (M11 aşama 6; bina kartı). */
   made?: Partial<Record<ResourceId, number>>;
   /** Son 12 ayın üretimi, eskiden yeniye (ay başında `made` buraya geçer). */
@@ -372,6 +374,19 @@ export interface FarmAnimal {
 
 export type FieldStage = 'fallow' | 'growing' | 'ripe';
 
+/** Tarlada biçildiği yerde biriken ürün. */
+export interface FieldHeap {
+  /** Durduğu karo (dizin). */
+  tile: number;
+  res: ResourceId;
+  n: number;
+  /** Birikmenin başladığı bölüm ve bölüm içindeki karo sırası. */
+  plot: number;
+  from: number;
+  /** Bir yük doldu (ya da bölüm bitti): sepet taşınmayı bekliyor. */
+  full?: boolean;
+}
+
 export interface FieldState {
   crop: CropId;
   stage: FieldStage;
@@ -382,6 +397,8 @@ export interface FieldState {
   /** Her 16 karoluk bölümde biten iş. Eski kayıtlarda toplamdan türetilir. */
   sownByPlot?: number[];
   cutByPlot?: number[];
+  /** Hasattan sonra anızı kalan karo sayısı (bölüm başına); yeni ekimde silinir. Yalnız ekilmiş yerde anız olur. */
+  stubble?: number[];
   /** Eski kayıtta eylülde başlamış sebze hasadı o yıl tamamlanabilir. */
   legacyAutumn?: boolean;
   /** Toprağın durumu (0,5..1): aynı ürün üst üste ekilirse düşer, münavebe ve nadas toparlar. */

@@ -138,25 +138,66 @@ export function grainRow(heads: boolean, sparse: boolean) {
   return g.build();
 }
 
-export function greens() {
+/** Biçim sırasında tek tek devrilen küçük başak öbeği; sıklığı `grainRow` ile aynı. */
+export function grainClump() {
   const g = new Sprays();
-  for (const x of [-0.32, 0, 0.32])
+  for (let i = 0; i < 3; i++) {
+    const a = i * 2.4,
+      x = Math.cos(a) * 0.035,
+      z = Math.sin(a) * 0.05;
+    const h = 0.35 + 0.1 * tileHash(i, 1, 4),
+      dx = Math.cos(a) * 0.036,
+      dz = Math.sin(a) * 0.02;
+    g.ribbon([[x, 0, z], [x + dx, h, z + dz]], [0.011, 0.007], a, 0xfff5c1);
+    g.leaf(x, 0, z, a, 0.084, h * 0.74, 0.022, 0xdbe59c);
+    for (let j = 0; j < 2; j++)
+      g.ribbon(
+        [[x + dx, h - 0.026, z + dz], [x + dx * 1.24, h + 0.039, z + dz], [x + dx * 1.75, h + 0.112, z + dz], [x + dx * 2.1, h + 0.169, z + dz]],
+        [0.007, 0.026, 0.014, 0],
+        a + 1.57 * j,
+        0xfff8ce,
+        0.85,
+      );
+  }
+  return g.build();
+}
+
+/** Anız: kısa, dik ve seyrek kesik saplar. Yeşil yaprak yoktur, ekili tarlayla karışmaz. */
+export function stubble() {
+  const g = new Sprays();
+  for (let i = 0; i < 26; i++) {
+    const x = (i + 0.5) / 26 - 0.5 + (tileHash(i, 3, 5) - 0.5) * 0.04,
+      z = (tileHash(i, 4, 5) - 0.5) * 0.13;
+    const h = 0.075 + 0.05 * tileHash(i, 5, 5),
+      lean = (tileHash(i, 6, 5) - 0.5) * 0.03;
+    g.ribbon([[x, 0, z], [x + lean, h, z + lean * 0.5]], [0.017, 0.015], i * 1.1, 0xffffff, 0.8);
+  }
+  return g.build();
+}
+
+/** Biçilip yere yatırılmış bir sıra başak: saplar üst üste, başaklar biçilmiş yana bakar. */
+export function swathRow() {
+  const g = new Sprays();
+  for (let i = 0; i < 20; i++) {
+    const x = (i + 0.5) / 20 - 0.5,
+      z = 0.06 + (tileHash(i, 7, 5) - 0.5) * 0.12,
+      y = 0.008 + 0.035 * tileHash(i, 8, 5);
+    const skew = (tileHash(i, 9, 5) - 0.5) * 0.24,
+      length = 0.27 + 0.07 * tileHash(i, 10, 5);
+    const ex = x + skew,
+      ez = z - length;
+    g.ribbon([[x, y, z], [ex, y + 0.016, ez]], [0.01, 0.007], 0, 0xf4dfa0, 0.8);
+    g.ribbon([[ex, y + 0.014, ez + 0.02], [ex + skew * 0.12, y + 0.028, ez - 0.04], [ex + skew * 0.25, y + 0.014, ez - 0.12]], [0.008, 0.026, 0], 0, 0xfff2c4, 0.9);
+  }
+  return g.build();
+}
+
+export function greens(single = false) {
+  const g = new Sprays();
+  for (const x of single ? [0] : [-0.32, 0, 0.32])
     for (let i = 0; i < 14; i++) {
       const t = i / 14;
       g.leaf(x, 0.005, 0, i * 2.4, 0.17 - 0.117 * t, 0.065 + 0.136 * t, 0.066 - 0.026 * t, i % 2 ? 0xe5ffa1 : 0xf8ffcf);
     }
-  return g.build();
-}
-
-export function furrow() {
-  const g = new Sprays();
-  const points: Point[] = [],
-    widths: number[] = [];
-  for (let i = 0; i <= 12; i++) {
-    const z = i / 12;
-    points.push([0, 0.012 + 0.042 * Math.sin(z * Math.PI) ** 2 + 0.006 * Math.sin(z * 19), z * 0.5 - 0.25]);
-    widths.push(0.5);
-  }
-  g.ribbon(points, widths, 0, 0xffffff, 0.84);
   return g.build();
 }

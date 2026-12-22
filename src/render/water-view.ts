@@ -429,6 +429,7 @@ export function groundMaterial(
   waterY: number,
   contacts: THREE.Texture,
   wearMap: THREE.Texture,
+  fields: { texture: THREE.Texture; wet: { value: number } },
 ): THREE.MeshStandardMaterial {
   const ground = surfaceMaps('earth'),
     snow = surfaceMaps('snow');
@@ -436,6 +437,8 @@ export function groundMaterial(
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnow = shared.snow;
     shader.uniforms.uRelief = shared.relief;
+    shader.uniforms.uField = { value: fields.texture };
+    shader.uniforms.uFieldWet = fields.wet;
     shader.uniforms.uTracks = { value: wearMap };
     shader.uniforms.uEarth = { value: ground.albedo };
     shader.uniforms.uSnowTint = { value: snow.albedo };
@@ -443,9 +446,9 @@ export function groundMaterial(
     shader.vertexShader =
       'varying vec3 vGround;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = transformed;');
     shader.fragmentShader =
-      `uniform float uSnow;
+      `uniform float uSnow, uFieldWet;
       uniform bool uRelief;
-      uniform sampler2D uEarth, uSnowTint, uContact, uTracks;
+      uniform sampler2D uEarth, uSnowTint, uContact, uTracks, uField;
       varying vec3 vGround;
       ` +
       shader.fragmentShader
@@ -469,6 +472,22 @@ export function groundMaterial(
         vec3 grass = mix(vec3(.84,.92,.69),vec3(1.18,1.09,.96),smoothstep(.57,.92,drift.r));
         diffuseColor.rgb *= mix(grass,vec3(1.0),snow);
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(earth,vec3(.79,.84,.9),snow), wear);
+        // Tarla: kenarı çimene dağılan toprak. Ekilmemiş yer otlu ve düz, ekili yer koyu ve karıklıdır.
+        vec3 crop = texture2D(uField, vec2(vMapUv.x, 1.0 - vMapUv.y) + warp * (0.75 / ${mapSize()}.0)).rgb;
+        float ridge = 0.0, soil = 0.0;
+        if (crop.r > 0.004) {
+          float fine = texture2D(uEarth, p * 0.93 + 0.31).r - 0.745;
+          float worked = smoothstep(0.12, 0.8, crop.g + fine * 0.9);
+          soil = smoothstep(0.3, 0.62, crop.r + warp.x * 0.8 + fine * 0.7);
+          // Nadasta çimen ve ot yer yer toprağın üstünü kaplar.
+          soil *= mix(0.42 + 0.5 * smoothstep(-0.07, 0.1, warp.y + fine * 0.7), 1.0, worked);
+          ridge = (0.5 + 0.5 * cos(12.56637 * (p.y - 0.25 + warp.x * 0.16 + warp.y * 0.1))) * worked * soil;
+          vec3 ground = mix(earth * vec3(1.02, 1.05, 1.02), earth * vec3(0.62, 0.56, 0.52), worked);
+          ground *= (0.86 + 0.34 * ridge) * (1.0 + 0.8 * fine);
+          ground = mix(ground, vec3(0.52, 0.37, 0.17) * dirt * 1.2, crop.b * (0.16 + 0.18 * smoothstep(-0.1, 0.16, fine + warp.y * 0.5)));
+          ground *= 1.0 - 0.2 * uFieldWet;
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(ground, vec3(.79,.84,.9) * (0.9 + 0.1 * ridge), snow * 0.94), soil);
+        }
         float gravel = 0.0;
         if(uRelief){
           vec2 cell=floor(p*7.0);
@@ -496,7 +515,7 @@ export function groundMaterial(
           '#include <normal_fragment_maps>',
           `
         if (uRelief) {
-          float h = mix(dirt.r + gravel*.19 - rut*.12 + warp.y*.27, texture2D(bumpMap, uv).r, snow);
+          float h = mix(dirt.r + gravel*.19 - rut*.12 + warp.y*.27 + ridge*.3, texture2D(bumpMap, uv).r, snow);
           normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(h), dFdy(h)) * 0.68, faceDirection);
         }
       `,

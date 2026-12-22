@@ -1,7 +1,8 @@
 import { CROPS, cropCalendar, HARVEST_WORK_PER_TILE, SOW_WORK_PER_TILE } from '../../data/crops';
 import { CARRY_LOAD_FOOD, FIELD_PILE_LOADS } from '../../data/agents';
 import { CROP_VARIANCE, YEAR_TYPES } from '../../data/weather';
-import { fieldTask, plotLeft, plotProgress } from '../field-rows';
+import { closeHeaps, addToHeap } from '../heaps';
+import { fieldRows, fieldTask, plotLeft, plotProgress } from '../field-rows';
 import {
   FIELD_TILES_PER_WORKER as SIZE,
   SOIL_CONDITION_MIN,
@@ -47,6 +48,19 @@ export function yieldPerTile(state: GameState, b: Building): number {
   return CROPS[b.field.crop].yieldPerTile * state.weather.cropMultiplier * soilFactor(state, b);
 }
 
+/** Tarla hasattan nadasa döner; ekilmiş karolarda anız kalır. */
+function finishHarvest(b: Building): void {
+  const f = b.field!;
+  const plots = Math.ceil(fieldTiles(b) / SIZE);
+  f.stubble = Array.from({ length: plots }, (_, i) => plotProgress(f, i, false));
+  f.stage = 'fallow';
+  f.sownTiles = f.harvestedTiles = 0;
+  delete f.sownByPlot;
+  delete f.cutByPlot;
+  delete f.legacyAutumn;
+  closeHeaps(b);
+}
+
 /** Ay başında tarla evrelerini ilerletir. */
 export function monthlyFarming(state: GameState, month: number): void {
   for (const b of state.buildings) {
@@ -72,6 +86,7 @@ export function monthlyFarming(state: GameState, month: number): void {
         f.soil += SOIL_FALLOW_GAIN * gain;
         f.lastCrop = null;
       }
+      delete f.stubble;
       f.soil = Math.max(SOIL_CONDITION_MIN, Math.min(1, f.soil));
       const unsown = tiles - f.sownTiles;
       if (f.sownTiles > 0 && unsown > 0.5) {
@@ -89,12 +104,7 @@ export function monthlyFarming(state: GameState, month: number): void {
         state.stats.cropsLost += lost;
         addLog(state, 'log.field.rotted', 'bad', { amount: Math.round(lost) });
       }
-      f.stage = 'fallow';
-      f.sownTiles = 0;
-      f.harvestedTiles = 0;
-      delete f.sownByPlot;
-      delete f.cutByPlot;
-      delete f.legacyAutumn;
+      finishHarvest(b);
     }
   }
 }
@@ -127,20 +137,18 @@ export function workField(state: GameState, b: Building, month: number, effort: 
     f.sownTiles = Math.min(fieldTiles(b), f.sownTiles + amount);
     return;
   }
-  // Tarla kenarındaki geçici demetler yalnız taşıma tamamlandığında köy stoklarına girer.
+  // Tarladaki sepetler yalnız taşıma tamamlandığında köy stoklarına girer.
   const food = CROPS[f.crop].food;
   const room = Math.max(0, fieldCapacity(b) - (b.pile?.[food] ?? 0));
   const perTile = yieldPerTile(state, b);
   const done = perTile > 0 ? Math.min(amount, room / perTile) : amount;
   if (done < amount) state.stats.storageBlocked += (amount - done) * perTile;
-  counts[plot] = counts[plot]! + done;
+  const at = counts[plot]!;
+  counts[plot] = at + done;
   toPile(b, food, done * perTile);
+  addToHeap(b, food, done * perTile, plot, fieldRows(b)[Math.floor(plot * SIZE + at)]!, at);
   f.harvestedTiles += done;
   if (f.harvestedTiles >= f.sownTiles - 1e-6) {
-    f.stage = 'fallow';
-    f.sownTiles = f.harvestedTiles = 0;
-    delete f.sownByPlot;
-    delete f.cutByPlot;
-    delete f.legacyAutumn;
+    finishHarvest(b);
   }
 }

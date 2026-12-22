@@ -1361,7 +1361,7 @@ export function mill(b: B, seed: number): void {
  * üstte ahşap vinç ve makara, raylar üstünde cevher yüklü maden arabası, solda cevher sandığı, sağda saz çatılı alet sundurması.
  */
 export function ironMine(b: B, seed: number): void {
-  b.add(GEO.box, M.gravel, [2.76, 0.025, 2.76]);
+  // Zemin arazinin kendisidir; düz levha yok.
 
   // ---------- Arkada yüksek kayalık yamaç ----------
   const rocks: [number, number, number, number, number, number][] = [

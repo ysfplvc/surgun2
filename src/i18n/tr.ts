@@ -23,6 +23,9 @@ export const tr = {
   'month.january': 'Ocak',
   'month.february': 'Şubat',
 
+  'hud.treasury': 'Hazine',
+  'hud.supplies': 'Kaynaklar',
+  'hud.villagers': 'Köylüler',
   'hud.year': 'Yıl {year}',
   'hud.date': '{day} {month}',
   'hud.pause': 'Duraklat',

@@ -148,13 +148,14 @@ export class BuildMenu extends Panel {
     roadsPage.append(split);
     this.addTab(tabs, content, 'roads', t('buildcat.roads'), roadsPage);
 
-    this.body.append(tabs, content);
+    this.index.append(tabs);
+    this.body.append(content);
     this.selectTab('housing');
   }
 
   private addTab(tabs: HTMLElement, content: HTMLElement, id: BuildTab, label: string, page: HTMLElement): void {
     const b = button('', () => this.selectTab(id), 'build-tab', label);
-    b.append(svgIcon(TAB_ICONS[id], 'ui-svg build-tab-svg'));
+    b.append(svgIcon(TAB_ICONS[id], 'ui-svg build-tab-svg'), el('span', '', label));
     this.categoryTabs.set(id, b);
     this.pages.set(id, page);
     tabs.append(b);

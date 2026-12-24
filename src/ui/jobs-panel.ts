@@ -53,7 +53,8 @@ export class JobsPanel extends Panel {
     );
     this.summaryBar.append(this.summaryFill);
     summaryBox.append(summaryRow, this.summaryBar, el('p', 'panel-hint', t('jobs.laborHint')));
-    this.body.append(summaryBox, this.empty, this.list);
+    this.index.append(summaryBox);
+    this.body.append(this.empty, this.list);
   }
 
   private change(type: BuildingType, delta: number): void {

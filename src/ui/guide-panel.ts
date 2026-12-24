@@ -171,7 +171,8 @@ export class GuidePanel extends Panel {
       },
     );
     const content = this.tab === 'tree' ? this.renderTree() : this.tab === 'buildings' ? this.renderBuildings(state) : this.renderMechanics();
-    this.body.replaceChildren(tabs, ...content);
+    this.index.replaceChildren(tabs);
+    this.body.replaceChildren(...content);
   }
 
   private resChip(res: ResourceId, active = false): HTMLElement {

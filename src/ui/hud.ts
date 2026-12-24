@@ -1,3 +1,4 @@
+import { TIER_KEYS } from '../data/progress';
 import { SEASONS, TICKS_PER_DAY } from '../data/calendar';
 import { t } from '../i18n';
 import { dateFromTick, monthDef } from '../sim/calendar';
@@ -44,55 +45,60 @@ function createSeasonWheel(): { wrap: HTMLElement; needle: HTMLImageElement } {
   return { wrap, needle };
 }
 
-/**
- * Townsmen köşe HUD'ı:
- * - Sol üst: nüfus, yiyecek, yakacak, mutluluk şeridi (ve varsa tüccar).
- * - Sağ üst: yıl/tarih ve dairesel mevsim çarkı.
- * - Sol alt: menünün üstünde hız madalyonu, yanında kamera hareket butonları.
- */
+function resourceGroup(id: string, heading: string): HTMLElement {
+  const group = el('div', 'hud-group ' + id);
+  group.append(el('span', 'group-title', heading));
+  return group;
+}
+
 export class Hud {
   private readonly wheel = createSeasonWheel();
   private readonly year = el('span', 'year');
   private readonly date = el('span', 'date');
-  private readonly speedBtn = button('', () => this.cycleSpeed(), 'medallion-btn speed-medallion');
-  private readonly speedGlyph = el('span', 'medallion-glyph');
-  private readonly speedTag = el('span', 'medallion-tag', '1x');
-  private shownSpeed: Speed = 1;
+  private readonly speeds = new Map<Speed, HTMLButtonElement>();
+  private shownSpeed?: Speed;
   private lastDateText = '';
   private readonly rotateButtons: HTMLButtonElement[] = [];
   private readonly banner: HTMLButtonElement;
   private readonly bannerText = el('span');
-  private readonly resourceBar = el('div', 'hud-strip resource-bar');
+  private readonly treasury = resourceGroup('treasury', t('hud.treasury'));
+  private readonly supplies = resourceGroup('supplies', t('hud.supplies'));
+  private readonly villagers = resourceGroup('villagers', t('hud.villagers'));
+  private readonly tier = resourceGroup('tier', t('nav.progress'));
   private readonly logBox = el('div', 'hud-glass log-box');
   private readonly chips = new Map<string, { box: HTMLElement; iconHost: HTMLElement; value: HTMLElement; lastIcon: UiIconId }>();
   private lastLogTick = -1;
 
   constructor(root: HTMLElement, private readonly actions: HudActions) {
-    // Sol üst: kaynak şeridi
-    const topLeft = el('div', 'hud-top-left');
-    topLeft.append(this.resourceBar);
-
-    // Sağ üst: yıl, tarih ve mevsim çarkı
-    const topRight = el('div', 'hud-top-right');
+    const top = el('div', 'hud-top-left');
+    top.append(this.treasury, this.supplies, this.villagers, this.tier);
     const seasonBox = el('div', 'season-cluster');
     const dateBadge = el('div', 'hud-strip date-pill');
     dateBadge.append(this.year, el('span', 'sep', '•'), this.date);
     seasonBox.append(dateBadge, this.wheel.wrap);
-    topRight.append(seasonBox);
 
-    // Sol üst (kaynak şeridinin altında): kritik uyarı şeridi
     this.banner = button('', () => actions.openAlerts(), 'alert-banner');
     this.banner.append(svgIcon('danger', 'ui-svg inline-svg'), this.bannerText);
     this.banner.hidden = true;
 
-    // Sol alt üst sıra: hız madalyonu
     const speedWrap = el('div', 'corner-left-speed');
-    this.speedBtn.title = t('hud.fast');
-    this.speedGlyph.append(svgIcon('play'));
-    this.speedBtn.append(this.speedGlyph, this.speedTag);
-    speedWrap.append(this.speedBtn);
+    const controls = el('div', 'clock-controls');
+    for (const speed of SPEEDS) {
+      const fast = FAST_SPEEDS.includes(speed);
+      if (fast && speed !== FAST_SPEEDS[0]) continue;
+      const title = fast ? t('hud.fast') : speed ? t('hud.speed', { speed }) : t('hud.pause');
+      const btn = button('', () => {
+        const next = fast && this.shownSpeed === speed ? FAST_SPEEDS[1]! : speed;
+        actions.setSpeed(next);
+      }, 'clock-btn', title);
+      if (!speed) btn.append(svgIcon('pause'));
+      else if (fast) btn.append(svgIcon('fast'));
+      else btn.textContent = speed + '×';
+      this.speeds.set(speed, btn);
+      controls.append(btn);
+    }
+    speedWrap.append(seasonBox, controls);
 
-    // Sol alt sıra (menünün yanında, eski bildirim yerinde): kamera hareket butonları
     const cam = el('div', 'camera-controls');
     const camButtons: [UiIconId, string, () => void, boolean][] = [
       ['rotL', t('camera.rotateLeft'), () => actions.rotateCamera(-1), true],
@@ -109,14 +115,7 @@ export class Hud {
     }
     this.setCameraRotation(loadCameraMode() !== 'fixed');
 
-    root.append(topLeft, topRight, this.banner, speedWrap, cam, this.logBox);
-  }
-
-  private cycleSpeed(): void {
-    const order: Speed[] = [0, ...SPEEDS.filter((s) => s > 0 && !FAST_SPEEDS.includes(s)), FAST_SPEEDS[0]!];
-    const idx = order.indexOf(this.shownSpeed);
-    const next = idx >= 0 ? order[(idx + 1) % order.length]! : 1;
-    this.actions.setSpeed(next);
+    root.append(top, this.banner, speedWrap, cam, this.logBox);
   }
 
   /** Kamera döndürme düğmeleri yalnızca döndürme açıkken görünür (Ayarlar → Kamera). */
@@ -138,7 +137,7 @@ export class Hud {
     this.lastDateText = '';
   }
 
-  private chip(id: string, iconId: UiIconId, label: string, onClick: () => void): { box: HTMLElement; iconHost: HTMLElement; value: HTMLElement; lastIcon: UiIconId } {
+  private chip(group: HTMLElement, id: string, iconId: UiIconId, label: string, onClick: () => void): { box: HTMLElement; iconHost: HTMLElement; value: HTMLElement; lastIcon: UiIconId } {
     let c = this.chips.get(id);
     if (!c) {
       const box = button('', onClick, 'chip');
@@ -146,7 +145,7 @@ export class Hud {
       const value = el('span', 'chip-value');
       box.title = label;
       box.append(iconHost, value);
-      this.resourceBar.append(box);
+      group.append(box);
       c = { box, iconHost, value, lastIcon: iconId };
       this.chips.set(id, c);
     } else if (c.lastIcon !== iconId) {
@@ -160,26 +159,36 @@ export class Hud {
   }
 
   private updateResources(state: GameState): void {
-    const pop = this.chip('pop', 'pop', t('hud.population'), () => this.actions.openVillageOverview());
+    const pop = this.chip(this.villagers, 'pop', 'pop', t('hud.population'), () => this.actions.openVillageOverview());
     pop.value.textContent = String(state.citizens.length);
 
-    const food = this.chip('food', 'food', t('hud.food'), () => this.actions.openEconomyStocks('food'));
+    const food = this.chip(this.supplies, 'food', 'bread', t('hud.food'), () => this.actions.openEconomyStocks('food'));
     food.value.textContent = Math.round(totalFood(state)).toLocaleString('tr-TR');
     const months = foodMonthsLeft(state);
     food.value.classList.toggle('warn', Number.isFinite(months) && months < 1.5);
 
-    const wood = this.chip('wood', 'fire', t('hud.firewood'), () => this.actions.openEconomyStocks('materials'));
+    const wood = this.chip(this.supplies, 'wood', 'fire', t('hud.firewood'), () => this.actions.openEconomyStocks('materials'));
     wood.value.textContent = Math.round(state.resources.firewood).toLocaleString('tr-TR');
     wood.value.classList.toggle('warn', state.resources.firewood < 15);
 
     const sick = state.citizens.filter((c) => c.illness).length;
     const mood = averageHappiness(state);
-    const happy = this.chip('happy', moodIconId(mood), t('hud.happiness'), () => this.actions.openVillageOverview());
+    const happy = this.chip(this.villagers, 'happy', moodIconId(mood), t('hud.happiness'), () => this.actions.openVillageOverview());
     happy.value.textContent = `%${Math.round(mood)}`;
     happy.value.classList.toggle('warn', mood < 40 || sick >= 3);
 
+    const silver = this.chip(this.treasury, 'silver', 'silver', t('res.silver'), () => this.actions.openTrade());
+    silver.value.textContent = Math.floor(state.resources.silver).toLocaleString('tr-TR');
+    for (const id of ['stone', 'iron'] as const) {
+      const item = this.chip(this.supplies, id, id, t('res.' + id), () => this.actions.openEconomyStocks('materials'));
+      item.box.classList.add('secondary-stock');
+      item.value.textContent = Math.floor(state.resources[id]).toLocaleString('tr-TR');
+    }
+    const progress = this.chip(this.tier, 'tier', 'progress', t('nav.progress'), () => this.actions.openPanel('progress'));
+    progress.value.textContent = t(TIER_KEYS[state.progress.tier]!);
+
     const m = state.merchant;
-    const merchant = this.chip('merchant', 'trade', t('nav.trade'), () => this.actions.openTrade());
+    const merchant = this.chip(this.treasury, 'merchant', 'trade', t('nav.trade'), () => this.actions.openTrade());
     merchant.box.hidden = !m;
     if (m) {
       const days = Math.max(0, Math.ceil((m.leavesTick - state.tick) / TICKS_PER_DAY));
@@ -223,10 +232,12 @@ export class Hud {
     }
     if (speed !== this.shownSpeed) {
       this.shownSpeed = speed;
-      this.speedBtn.classList.toggle('paused', speed === 0);
-      this.speedBtn.classList.toggle('active', speed > 1);
-      this.speedGlyph.replaceChildren(svgIcon(speed === 0 ? 'pause' : speed > 1 ? 'fast' : 'play'));
-      this.speedTag.textContent = speed === 0 ? '0x' : `${speed}x`;
+      for (const [rate, btn] of this.speeds) {
+        const fast = FAST_SPEEDS.includes(rate);
+        const active = fast ? FAST_SPEEDS.includes(speed) : speed === rate;
+        btn.setAttribute('aria-pressed', String(active));
+        if (fast) btn.replaceChildren(active ? speed + '×' : svgIcon('fast'));
+      }
     }
   }
 }

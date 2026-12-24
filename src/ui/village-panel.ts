@@ -139,7 +139,8 @@ export class VillagePanel extends Panel {
     });
     // Arama kutusuna yazarken oyun kısayolları çalışmasın.
     this.search.addEventListener('keydown', (e) => e.stopPropagation());
-    this.body.append(this.modeBox, this.overview, this.search, this.listBox, this.trackBox, this.detail);
+    this.index.append(this.modeBox, this.search);
+    this.body.append(this.overview, this.listBox, this.trackBox, this.detail);
     this.detail.hidden = true;
   }
 

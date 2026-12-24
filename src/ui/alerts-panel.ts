@@ -43,7 +43,8 @@ export class AlertsPanel extends Panel {
       actions.toggleAutoPause();
       this.invalidate();
     }, 'btn btn-lg btn-wide');
-    this.body.append(this.tabs, this.content);
+    this.index.append(this.tabs);
+    this.body.append(this.content);
   }
 
   showTab(tab: AlertsTab): void {

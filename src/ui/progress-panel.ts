@@ -31,7 +31,8 @@ export class ProgressPanel extends Panel {
 
   constructor(root: HTMLElement, private readonly actions: ProgressActions) {
     super(root, t('progress.title'), () => actions.close());
-    this.body.append(this.tabs, this.content);
+    this.index.append(this.tabs);
+    this.body.append(this.content);
   }
 
   protected override key(state: GameState): string {

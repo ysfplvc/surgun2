@@ -15,14 +15,10 @@ const BOOK_TABS: { id: PanelId; icon: UiIconId; labelKey: string }[] = [
   { id: 'alerts', icon: 'alerts', labelKey: 'nav.alerts' },
 ];
 
-/**
- * Açık Kitap (Parşömen Defteri) panel tabanı:
- * - Ekran ortasında deri ciltli, cilt gölgeli ve çift sayfa düzenli parşömen kitap.
- * - Sol kenardan taşan kırmızı kumaş sekmelerle diğer kitap bölümlerine tek dokunuşla geçilir.
- * - Sağ kenardan taşan kırmızı kurdele ile kitap kapatılır.
- */
+/** Sol yaprakta bölüm seçimi, sağ yaprakta kaydırılabilir içerik. */
 export abstract class Panel {
   readonly box = el('div', 'open-book side-panel');
+  protected readonly index = el('div', 'book-index');
   protected readonly head = el('div', 'book-head');
   protected readonly body = el('div', 'panel-body book-body');
   private readonly tabButtons = new Map<PanelId, HTMLButtonElement>();
@@ -44,10 +40,8 @@ export abstract class Panel {
 
     const sheet = el('div', 'book-sheet');
     const titleEl = el('span', 'book-title font-medieval', title);
-    const mobileClose = button('', onClose, 'book-mobile-close btn-close', t('ui.close'));
-    mobileClose.append(svgIcon('close'));
-    this.head.append(titleEl, mobileClose);
-    sheet.append(this.head, this.body);
+    this.head.append(titleEl);
+    sheet.append(this.head, this.index, this.body);
 
     this.box.append(leftTabs, sheet, closeRibbon);
     this.box.hidden = true;
@@ -92,9 +86,11 @@ export abstract class Panel {
     if (key === this.lastKey) return;
     this.lastKey = key;
     const top = this.body.scrollTop;
+    const indexTop = this.index.scrollTop;
     const boxTop = this.box.scrollTop;
     this.render(state);
     this.body.scrollTop = top;
+    this.index.scrollTop = indexTop;
     this.box.scrollTop = boxTop;
   }
 

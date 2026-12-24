@@ -3,6 +3,15 @@ import type { MaterialId, ResourceId } from '../data/resources';
 
 /** Yalnızca kamera, hız ve kapatma gibi minimal kontrol glifleri için SVG. */
 const SVGS = {
+  hammerMark: '<svg viewBox="0 0 32 32"><path fill="currentColor" stroke="none" d="m5 8 6-5 5 1 10 9 2-1 2 2-6 7-2-2 .6-2-5-4L6 28q-2 2-4-1L14 11l-3-3z"/><path d="m12 4 11 10M5 27l9-11"/></svg>',
+  wheatMark: '<svg viewBox="0 0 32 32"><path d="M16 29V10M12 29 6 13M20 29l6-16M16 11Q11 7 16 2q5 5 0 9Zm0 5Q10 14 10 8q5 2 6 8Zm0 0q6-2 6-8-5 2-6 8Zm0 7q-6-2-6-7 5 1 6 7Zm0 0q6-2 6-7-5 1-6 7ZM8 19Q2 17 2 11q5 1 6 8Zm16 0q6-2 6-8-5 1-6 8Z"/></svg>',
+  houseMark: '<svg viewBox="0 0 32 32"><path d="m2 16 14-12 14 12-4-1v12H6V15Zm4-1 10-8 10 8M6 19h20M16 9v10m-7-5 7 5 7-5M13 27v-5h6v5M22 9V5h3v7M4 28h24"/></svg>',
+  scaleMark: '<svg viewBox="0 0 32 32"><path d="M16 4v22m-5 2h10M8 30h16M4 9l12-2 12 2M7 9 2 20h10L7 9Zm18 0-5 11h10L25 9Z"/><path fill="currentColor" d="M2 20q5 8 10 0Zm18 0q5 8 10 0Z"/><circle cx="16" cy="6" r="2"/></svg>',
+  crownMark: '<svg viewBox="0 0 32 32"><path fill="currentColor" stroke="none" d="m3 9 8 6 5-10 5 10 8-6-3 13H6Z"/><path d="M7 25h18M8 28h16"/><g fill="currentColor"><circle cx="3" cy="8" r="1.5"/><circle cx="16" cy="5" r="1.5"/><circle cx="29" cy="8" r="1.5"/></g></svg>',
+  cogMark: '<svg viewBox="0 0 32 32"><path d="m13 3 6 0 1 4 2 1 4-2 3 5-3 3v4l3 3-3 5-4-2-2 1-1 4h-6l-1-4-2-1-4 2-3-5 3-3v-4l-3-3 3-5 4 2 2-1Z"/><circle cx="16" cy="16" r="5"/></svg>',
+  bellMark: '<svg viewBox="0 0 32 32"><path d="M14 6V4a2 2 0 0 1 4 0v2M5 23c7-6 0-17 11-17s4 11 11 17ZM13 26q3 6 6 0"/></svg>',
+  folderMark: '<svg viewBox="0 0 32 32"><path d="M3 26V6h10l4 4h10v5M3 26l5-11h22l-5 11Z"/></svg>',
+  saveMark: '<svg viewBox="0 0 32 32"><path d="M4 27V5h19l5 5v17ZM10 5v8h11V5M9 27V17h14v10M17 8v2"/></svg>',
   pause: `<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>`,
   play: `<svg viewBox="0 0 24 24"><path d="M7 5l12 7-12 7V5z" fill="currentColor" stroke="none"/></svg>`,
   fast: `<svg viewBox="0 0 24 24"><path d="M5 6l7 6-7 6V6zm8 0l7 6-7 6V6z" fill="currentColor" stroke="none"/></svg>`,

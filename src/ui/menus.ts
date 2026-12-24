@@ -107,6 +107,9 @@ export class MainMenu extends Overlay {
       fileInput,
     );
 
+    this.mainButtons.classList.add('title-actions');
+    const marks = ['play', 'houseMark', 'saveMark', 'folderMark', 'cogMark'] as const;
+    marks.forEach((mark, i) => this.mainButtons.children[i]!.prepend(svgIcon(mark)));
     this.difficultyBox.append(el('div', 'panel-section', t('menu.mapSize')));
     const sizeRow = el('div', 'map-size-row');
     const sizeBtns = (Object.keys(MAP_SIZES) as MapSizeId[]).map((id) => {
@@ -218,17 +221,21 @@ export class GameMenu extends Overlay {
     );
 
     const list = el('div', 'menu-buttons');
-    list.append(
+    const left = el('div', 'menu-buttons book-index');
+    left.append(
       button(t('menu.resume'), () => actions.resume(), 'btn btn-lg btn-wide btn-ok'),
       savePair,
       filePair,
+    );
+    list.append(
       this.stewardBtn,
       el('p', 'menu-hint', t('menu.stewardHint')),
       extraPair,
       bottomPair,
       fileInput,
     );
-    this.card.append(head, list);
+    this.card.classList.add('folio');
+    this.card.append(head, left, list);
   }
 
   open(steward: boolean): void {
@@ -254,10 +261,13 @@ export interface SettingsActions {
 export class SettingsPanel extends Overlay {
   private readonly body = el('div', 'menu-buttons');
 
+  private readonly preferences = el('div', 'menu-buttons book-index');
+
   constructor(host: HTMLElement, private readonly actions: SettingsActions) {
     super(host);
     this.root.classList.add('top');
-    this.card.append(modalHead(el('span', 'font-medieval', t('settings.title')), () => actions.back()), this.body);
+    this.card.classList.add('folio');
+    this.card.append(modalHead(el('span', 'font-medieval', t('settings.title')), () => actions.back()), this.preferences, this.body);
   }
 
   open(): void {
@@ -268,6 +278,7 @@ export class SettingsPanel extends Overlay {
 
   private render(): void {
     const top = this.body.scrollTop, cardTop = this.card.scrollTop;
+    const preferencesTop = this.preferences.scrollTop;
     const a = this.actions.audio();
     let q = this.actions.quality();
     const mute = button(t(a.muted ? 'settings.muteOn' : 'settings.muteOff'), () => {
@@ -323,8 +334,13 @@ export class SettingsPanel extends Overlay {
       mute,
       el('p', 'menu-hint', t('settings.soundHint')),
     );
-    this.body.replaceChildren(
+    this.preferences.replaceChildren(
       audio,
+      el('div', 'panel-section', t('settings.camera')),
+      cameraRow,
+      el('p', 'menu-hint', t('settings.cameraHint')),
+    );
+    this.body.replaceChildren(
       el('div', 'panel-section', t('settings.graphics')),
       qualityRow,
       el('p', 'menu-hint', t('settings.qualityHint')),
@@ -340,11 +356,9 @@ export class SettingsPanel extends Overlay {
         b.classList.toggle('active', on);
         return b;
       })(),
-      el('div', 'panel-section', t('settings.camera')),
-      cameraRow,
-      el('p', 'menu-hint', t('settings.cameraHint')),
       button(t('ui.back'), () => this.actions.back(), 'btn btn-lg btn-wide'),
     );
+    this.preferences.scrollTop = preferencesTop;
     this.body.scrollTop = top;
     this.card.scrollTop = cardTop;
   }
@@ -411,7 +425,8 @@ export class SavePanel extends Overlay {
   constructor(host: HTMLElement, private readonly actions: SavePanelActions) {
     super(host);
     this.root.classList.add('top', 'save-overlay');
-    this.card.append(modalHead(this.title, () => actions.back()), this.list);
+    this.card.classList.add('folio');
+    this.card.append(modalHead(this.title, () => actions.back()), el('div', 'book-index'), this.list);
   }
 
   open(mode: 'save' | 'load', saves: SaveMeta[]): void {

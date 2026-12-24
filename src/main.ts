@@ -1,4 +1,5 @@
 import './ui/styles.css';
+import './ui/ledger.css';
 import { App } from './app';
 import { registerServiceWorker } from './pwa';
 

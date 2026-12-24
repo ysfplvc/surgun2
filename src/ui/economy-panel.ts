@@ -82,7 +82,8 @@ export class EconomyPanel extends Panel {
   constructor(root: HTMLElement, private readonly actions: EconomyPanelActions) {
     super(root, t('economy.title'), () => actions.close());
     this.tradeView = new TradeView((g, tk, a) => actions.trade(g, tk, a));
-    this.body.append(this.tabs, this.content);
+    this.index.append(this.tabs);
+    this.body.append(this.content);
   }
 
   get currentTab(): EconomyTab {
@@ -184,7 +185,8 @@ export class EconomyPanel extends Panel {
     );
     subTabs.classList.add('tabs-nowrap', 'sub-tabs');
 
-    const parts: HTMLElement[] = [meters, subTabs];
+    this.tabs.append(meters);
+    const parts: HTMLElement[] = [subTabs];
     if (this.stockGroup === 'food') {
       const foodChange = yearAgo && now ? now.food - yearAgo.food : undefined;
       const food = el('div', 'stock-list');

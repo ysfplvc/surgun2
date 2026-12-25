@@ -36,7 +36,7 @@ export class DecisionDialog {
     this.shownId = null;
   }
 
-  show(state: GameState, d: Decision): void {
+  show(state: GameState, d: Exclude<Decision, { kind: 'festival' }>): void {
     this.shownId = d.id;
     this.root.hidden = false;
     const days = Math.max(0, Math.ceil((d.expiresTick - state.tick) / TICKS_PER_DAY));
@@ -45,19 +45,7 @@ export class DecisionDialog {
     const body = el('div', 'decision-body');
     const buttons = el('div', 'menu-buttons');
 
-    if (d.kind === 'festival') {
-      const name = `festival.${d.festival}`;
-      titleWrap.append(
-        svgIcon(d.festival === 'harvest' ? 'food' : 'snowflake', 'ui-svg inline-svg panel-crest-svg'),
-        el('span', 'font-medieval', t('decision.festival.title', { festival: name })),
-      );
-      body.append(el('p', 'decision-text', t('decision.festival.body', { food: d.food, beer: d.beer })));
-      if (state.resources.beer < d.beer) body.append(el('p', 'panel-hint warn', t('decision.festival.noBeer')));
-      buttons.append(
-        button(t('decision.celebrate'), () => this.actions.resolve(d.id, 'celebrate'), 'btn btn-ok btn-lg btn-wide'),
-        button(t('decision.skip'), () => this.actions.resolve(d.id, 'skip'), 'btn btn-lg btn-wide'),
-      );
-    } else if (d.kind === 'lord') {
+    if (d.kind === 'lord') {
       titleWrap.append(svgIcon('castle', 'ui-svg inline-svg panel-crest-svg'), el('span', 'font-medieval', t('decision.lord.title')));
       body.append(el('p', 'decision-text', t('decision.lord.body')));
       d.options.forEach((o, i) => {

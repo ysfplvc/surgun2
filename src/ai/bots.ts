@@ -91,12 +91,12 @@ export function setBotPopulationTarget(n: number): void {
 /** Bot bu nüfusun üstünde göçmen kabul etmez. */
 const MIGRANT_POPULATION_LIMIT = 120;
 
-export function runBot(state: GameState, bot: BotId): void {
+export function runBot(state: GameState, bot: BotId, options: { manualFestivals?: boolean } = {}): void {
   if (bot === 'passive') return;
-  decide(state, BOTS[bot]);
+  decide(state, BOTS[bot], options.manualFestivals ?? false);
 }
 
-function decide(state: GameState, p: BotParams): void {
+function decide(state: GameState, p: BotParams, manualFestivals: boolean): void {
   const workforce = state.citizens.filter((c) => canWork(state, c)).length;
   let budget = workforce;
 
@@ -209,7 +209,7 @@ function decide(state: GameState, p: BotParams): void {
 
   // ---------- Hizmetler, kararlar, ticaret (M5) ----------
   budget -= services(state, budget);
-  decisions(state);
+  decisions(state, manualFestivals);
   trade(state, workforce);
 
   // ---------- İlerleme (M6) ----------
@@ -377,9 +377,10 @@ function services(state: GameState, budget: number): number {
 }
 
 /** Bayramı yiyecek bolsa kutlar; salgınsız göçmenleri kabul eder. */
-function decisions(state: GameState): void {
+function decisions(state: GameState, manualFestivals: boolean): void {
   for (const d of [...state.decisions]) {
     if (d.kind === 'festival') {
+      if (manualFestivals) continue;
       const rich = foodMonthsLeft(state) - (d.food / Math.max(1, annualFoodNeed(state))) * 12 > 8;
       resolveDecision(state, d.id, rich ? 'celebrate' : 'skip');
     } else if (d.kind === 'lord') {

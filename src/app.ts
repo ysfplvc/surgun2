@@ -66,6 +66,7 @@ import { GuidePanel } from './ui/guide-panel';
 import type { AnimalBundle, Bundle } from './sim/trade';
 import { TradePanel } from './ui/trade-panel';
 import { ProgressPanel } from './ui/progress-panel';
+import { FestivalNotice } from './ui/festival-notice';
 import { DecisionDialog } from './ui/decision-dialog';
 import { BuildingCard } from './ui/building-card';
 import { BUILDING_ICONS, BuildMenu, costText, materialsText, PlacementBar } from './ui/build-menu';
@@ -147,6 +148,7 @@ export class App {
   private readonly settingsPanel: SettingsPanel;
   private readonly tutorial: Tutorial;
   private readonly perf: PerfMonitor;
+  private readonly festivalNotice: FestivalNotice;
   private readonly decisionDialog: DecisionDialog;
   private readonly followPill: FollowPill;
   /** Kameranın izlediği köylü. */
@@ -205,7 +207,13 @@ export class App {
       },
       close,
     });
+    this.festivalNotice = new FestivalNotice(uiRoot, close, (id, choice) => {
+      const result = resolveDecision(this.state, id, choice);
+      if (!result.ok) toast(t(result.reason), 'error');
+      this.updateDecisions();
+    });
     this.alertsPanel = new AlertsPanel(uiRoot, {
+      festivalEntry: this.festivalNotice.entry,
       toggleAutoPause: () => {
         this.autoPause = !this.autoPause;
         localStorage.setItem(AUTO_PAUSE_KEY, this.autoPause ? '1' : '0');
@@ -491,6 +499,7 @@ export class App {
     // Yüklenen köyde zaten olan uyarılar oyunu durdurmasın.
     this.alertDay = -1;
     this.alerts = [];
+    this.festivalNotice.close();
     this.updateAlerts(true);
     this.mainMenu.close();
     this.gameMenu.close();
@@ -526,6 +535,7 @@ export class App {
     this.gameMenu.close();
     this.savePanel.close();
     this.decisionDialog.close();
+    this.festivalNotice.close();
     this.state = createInitialState(randomSeed(), 'normal', MAP_SIZES[storedMapSize()]);
     this.renderer.setWorld(this.state);
     document.body.classList.add('in-menu');
@@ -544,7 +554,7 @@ export class App {
     const month = Math.floor(this.state.tick / TICKS_PER_MONTH);
     if (month !== this.lastStewardMonth) {
       this.lastStewardMonth = month;
-      runBot(this.state, 'reasonable');
+      runBot(this.state, 'reasonable', { manualFestivals: true });
     }
   }
 
@@ -657,18 +667,23 @@ export class App {
       this.speed = 0;
       toast(t('alerts.paused', { text: t(fresh.key, fresh.params) }), 'error');
     }
-    const critical = this.alerts.some((a) => a.level === 'critical');
-    this.nav.setBadge(this.alerts.length, critical);
+    this.updateBadge();
     this.hud.setAlerts(this.alerts);
     this.alertsPanel.setAlerts(this.alerts);
   }
 
-  /**
-   * Bekleyen karar varsa pencereyi açar (oyun durur). Sağlıklı göçmenler
-   * ayar açıksa sormadan kabul edilir.
-   */
+  private updateBadge(): void {
+    const count = this.alerts.length + (this.festivalNotice.entry.hidden ? 0 : 1);
+    this.nav.setBadge(count, this.alerts.some(a => a.level === 'critical'));
+  }
+
   private updateDecisions(): void {
-    const d = this.state.decisions[0];
+    // Şenlik haritada kalır. Kuyruktaki göçmen veya lord kararını engellemez.
+    const pending = this.state.decisions;
+    const hidden = this.festivalNotice.entry.hidden;
+    this.festivalNotice.update(this.state, pending.find(d => d.kind === 'festival'));
+    if (hidden !== this.festivalNotice.entry.hidden) this.updateBadge();
+    const d = pending.find(item => item.kind !== 'festival');
     if (!d) {
       if (this.decisionDialog.isOpen) this.decisionDialog.close();
       return;

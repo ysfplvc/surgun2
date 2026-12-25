@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { runBot } from '../src/ai/bots';
 import { TICKS_PER_DAY, TICKS_PER_MONTH } from '../src/data/calendar';
 import { DISEASES, FESTIVAL_MONTHS, HAPPINESS_BASE } from '../src/data/society';
 import { deserialize, serialize } from '../src/save/serialize';
@@ -85,6 +86,24 @@ describe('M5: mutluluk', () => {
 });
 
 describe('M5: kararlar ve göç', () => {
+  it('kâhya kutlamayı oyuncuya bırakır, yanıtsız teklif tam gününde bir kez atlanır', () => {
+    const s = createInitialState(12);
+    s.tick = Math.ceil(s.tick / TICKS_PER_MONTH) * TICKS_PER_MONTH;
+    monthlyEvents(s, FESTIVAL_MONTHS[1]!);
+    const offer = s.decisions.find(d => d.kind === 'festival')!;
+    runBot(s, 'reasonable', { manualFestivals: true });
+    expect(s.decisions).toContain(offer);
+    runTicks(s, offer.expiresTick - s.tick - 1);
+    expect(s.decisions).toContain(offer);
+    runTicks(s, 1);
+    expect(s.decisions).not.toContain(offer);
+    expect(s.events.festivalSkippedUntil).toBeGreaterThan(s.tick);
+    expect(resolveDecision(s, offer.id, 'celebrate').ok).toBe(false);
+    runTicks(s, TICKS_PER_DAY);
+    expect(s.stats.festivals).toBe(0);
+    expect(s.log.filter(e => e.key === 'log.festival.skipped')).toHaveLength(1);
+  });
+
   it('bayram kararı: kutlama gıda harcar ve neşe verir; süre dolunca kutlanmamış sayılır', () => {
     const s = createInitialState(12);
     s.tick = Math.ceil(s.tick / TICKS_PER_MONTH) * TICKS_PER_MONTH;

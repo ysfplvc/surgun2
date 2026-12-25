@@ -9,6 +9,7 @@ import { Panel, segmented } from './panel';
 export type AlertsTab = 'active' | 'log';
 
 export interface AlertsPanelActions {
+  festivalEntry: HTMLButtonElement;
   toggleAutoPause(): void;
   autoPause(): boolean;
   close(): void;
@@ -43,7 +44,7 @@ export class AlertsPanel extends Panel {
       actions.toggleAutoPause();
       this.invalidate();
     }, 'btn btn-lg btn-wide');
-    this.index.append(this.tabs);
+    this.index.append(this.tabs, actions.festivalEntry);
     this.body.append(this.content);
   }
 
@@ -60,7 +61,7 @@ export class AlertsPanel extends Panel {
   protected override key(state: GameState): string {
     const last = state.log[state.log.length - 1];
     const alerts = this.alerts.map((a) => `${a.key}${JSON.stringify(a.params ?? {})}`).join(';');
-    return `${this.tab}|${this.filter}|${last?.tick}|${state.log.length}|${alerts}|${this.actions.autoPause()}`;
+    return `${this.tab}|${this.filter}|${last?.tick}|${state.log.length}|${alerts}|${this.actions.autoPause()}|${this.actions.festivalEntry.hidden}`;
   }
 
   protected render(state: GameState): void {
@@ -81,7 +82,7 @@ export class AlertsPanel extends Panel {
 
     if (this.tab === 'active') {
       const active = el('div', 'alert-list');
-      if (this.alerts.length === 0) {
+      if (this.alerts.length === 0 && this.actions.festivalEntry.hidden) {
         const ok = el('div', 'alert-row ok icon-row');
         ok.append(svgIcon('check', 'ui-svg inline-svg'), el('span', '', t('alerts.none')));
         active.append(ok);

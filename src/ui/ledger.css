@@ -839,6 +839,83 @@ body:has(.alert-banner:not([hidden])) .tutorial-card { top: calc(var(--below-hud
 .settings-overlay .ledger-switch input:checked { background: var(--pressed); }
 .ledger-switch input:checked::before { transform: translateX(20px); }
 
+/* Şenlik duyurusu oyunu ve harita kontrollerini açık tutar. */
+body:is(.in-menu,.panel-open) .festival-notice,
+#ui-root:has(.overlay:not([hidden])) .festival-notice { display: none; }
+.festival-notice {
+  --notice-top: var(--below-hud);
+  position: absolute;
+  z-index: 19;
+  top: var(--notice-top);
+  right: var(--right);
+  width: min(338px, calc(100vw - var(--left) - var(--right)));
+  max-height: calc(100dvh - var(--notice-top) - var(--bottom) - 65px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  color: var(--ink);
+  border: 1px solid #b69250;
+  border-radius: 10px;
+  box-shadow: 0 5px 14px #20130670;
+  background: #ffedc7 url('/ui/ledger.webp') 87% center / 270% 120%;
+  font: 500 15px/1.2 var(--paper-type);
+}
+.festival-notice.compact { width: max-content; max-width: calc(100vw - var(--left) - var(--right)); }
+.festival-toggle {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+  padding: 6px 10px;
+  min-height: 43px;
+  color: var(--cream);
+  background: linear-gradient(#364e42, #203933);
+  font: 700 17px/1.1 var(--paper-type);
+  border: none;
+  cursor: pointer;
+}
+.festival-toggle strong { font-weight: 700; }
+.compact .festival-toggle { font-size: 15px; }
+.festival-time { margin-left: auto; white-space: nowrap; color: #ffda83; font-size: 14px; }
+.ending .festival-time { color: #ffad80; }
+.festival-fold { width: 14px; height: 2px; background: currentColor; }
+.compact .festival-fold::before { content: ''; display: block; height: 100%; background: currentColor; transform: rotate(90deg); }
+.festival-notice .ui-svg { width: 25px; height: 25px; }
+.festival-details { padding: 9px 15px 12px; }
+.festival-cost { display: flex; align-items: center; gap: 5px; font-size: 17px; font-weight: 700; }
+.festival-cost .ui-svg + .ui-svg { margin-left: 12px; }
+.festival-details p { margin: 4px 0; }
+.festival-details p:last-of-type { color: var(--ink-2); font-size: 14px; }
+.festival-actions { display: flex; gap: 8px; margin-top: 8px; }
+.festival-actions button {
+  flex: 1;
+  color: var(--ink);
+  background: var(--wash);
+  border: var(--rule);
+  border-radius: 6px;
+  font: 700 16px var(--paper-type);
+  min-height: 39px;
+  cursor: pointer;
+}
+.festival-actions .festival-yes { background: linear-gradient(#536838,#334422); color: #fff3cd; border-color: #bf9850; }
+.festival-actions button:disabled { opacity: .5; cursor: default; }
+.festival-actions button:enabled:hover { box-shadow: inset 0 0 0 2px #cca35a; }
+.book-sheet .festival-shortcut { width: 100%; margin-top: 10px; }
+@media (max-width: 960px), (max-height: 480px) {
+  #ui-root:has(.fps-meter:not([hidden])) .festival-notice { --notice-top: calc(var(--below-hud) + 21px); }
+  .festival-notice { font-size: 14px; }
+  .festival-details { padding: 6px 12px 9px; }
+  .festival-actions { margin-top: 5px; }
+}
+@media (max-width: 645px) {
+  .festival-notice { top: auto; bottom: calc(var(--bottom) + 131px); max-height: calc(100dvh - var(--notice-top) - var(--bottom) - 131px); }
+  #ui-root:has(.building-card:not([hidden],.collapsed)) .festival-notice { display: none; }
+}
+
 /* Haritadaki yapı yaprağı ve karar mektupları */
 #ui-root:has(.building-card:not([hidden],.collapsed)) > :is(.hud-top-left,.corner-left-speed,.alert-banner,.log-box),
 #ui-root:has(.building-card:not([hidden],.collapsed)) .corner-nav :is(.nav-alerts-btn,.nav-dock) { display: none; }

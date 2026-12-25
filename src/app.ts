@@ -188,6 +188,7 @@ export class App {
     });
     const close = () => this.openPanel(null);
     this.villagePanel = new VillagePanel(uiRoot, {
+      drawPortrait: (citizen, canvas) => this.renderer.drawPortrait(this.state, citizen, canvas),
       focusTile: (x, y) => {
         this.renderer.focusTile(x, y);
         if (MOBILE_QUERY.matches) this.openPanel(null);

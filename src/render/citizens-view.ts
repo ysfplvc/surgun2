@@ -212,6 +212,59 @@ export class CitizensView {
     this.quality = q;
   }
 
+  /** Yalnızca kişi veya görünüş değişince tek kare çiz. Haritadaki geometri ve kumaş atlası ortaktır. */
+  drawPortrait(renderer: THREE.WebGLRenderer, state: GameState, citizen: GameState['citizens'][number], canvas: HTMLCanvasElement): void {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const app = appearanceOf(state, citizen);
+    const job = state.buildings.find(b => b.id === citizen.jobBuildingId);
+    const input: PoseInput = {
+      walking: false, step: 0, act: null, work: 0, carry: null, barrow: false,
+      role: job ? professions[job.type] : undefined,
+    };
+    const scene = new THREE.Scene();
+    const rig = new CitizenRig();
+    rig.pose(new THREE.Matrix4(), app, input, false);
+    const sun = new THREE.DirectionalLight(0xffe7ca, 2.25);
+    sun.position.set(3, 5, -2);
+    scene.add(sun, new THREE.HemisphereLight(0xfff4dd, 0xc0a28b, 2.1));
+    const parts: THREE.InstancedMesh[] = [];
+    emitVillager(this.models, rig, app, input, (geometry, matrix, tint) => {
+      const part = new THREE.InstancedMesh(geometry, this.full, 1);
+      part.setMatrixAt(0, matrix);
+      if (tint !== undefined) part.setColorAt(0, new THREE.Color(tint));
+      parts.push(part);
+      scene.add(part);
+    }, 2);
+
+    const camera = new THREE.OrthographicCamera(-0.3, 0.3, 0.4, -0.4, 0.1, 5);
+    camera.position.set(1.8, 0.57, 0.86);
+    camera.lookAt(0, 0.345, 0);
+    const w = canvas.width = 240, h = canvas.height = 320;
+    const target = new THREE.WebGLRenderTarget(w, h, { colorSpace: THREE.SRGBColorSpace });
+    const previous = renderer.getRenderTarget();
+    const color = renderer.getClearColor(new THREE.Color());
+    const alpha = renderer.getClearAlpha();
+    try {
+      renderer.setRenderTarget(target);
+      renderer.setClearColor(0, 0);
+      renderer.render(scene, camera);
+      const pixels = new Uint8Array(w * h * 4);
+      renderer.readRenderTargetPixels(target, 0, 0, w, h, pixels);
+      const image = ctx.createImageData(w, h);
+      for (let y = 0; y < h; y++) {
+        const start = (h - y - 1) * w * 4;
+        image.data.set(pixels.subarray(start, start + w * 4), y * w * 4);
+      }
+      ctx.putImageData(image, 0, 0);
+    } finally {
+      renderer.setRenderTarget(previous);
+      renderer.setClearColor(color, alpha);
+      target.dispose();
+      for (const part of parts) part.dispose();
+    }
+  }
+
   dispose() {
     for (const b of this.batches.values()) {
       b.mesh.dispose();

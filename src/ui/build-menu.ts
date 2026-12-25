@@ -44,7 +44,7 @@ export const MATERIAL_ICONS: Record<MaterialId, string> = {
 
 const CATEGORY_ORDER: BuildCategory[] = ['housing', 'food', 'materials', 'crafts', 'storage', 'services'];
 
-type BuildTab = BuildCategory | 'roads';
+type BuildTab = BuildCategory | 'roads' | 'orders';
 
 const TAB_ICONS: Record<BuildTab, UiIconId> = {
   housing: 'home',
@@ -54,6 +54,7 @@ const TAB_ICONS: Record<BuildTab, UiIconId> = {
   storage: 'storage',
   services: 'service',
   roads: 'road',
+  orders: 'order_gather',
 };
 
 export function materialsText(cost: Partial<Record<MaterialId, number>>): string {
@@ -114,10 +115,7 @@ export class BuildMenu extends Panel {
       this.addTab(tabs, content, cat, t(`buildcat.${cat}`), page);
     }
 
-    const roadsPage = el('div', 'build-page');
-    const split = el('div', 'roads-split');
-
-    const roadsCol = el('div', 'roads-col');
+    const roadsCol = el('div', 'build-page roads-col');
     roadsCol.append(section(t('buildcat.roads')));
     const roads = el('div', 'build-grid');
     for (const remove of [false, true]) {
@@ -132,7 +130,7 @@ export class BuildMenu extends Panel {
     }
     roadsCol.append(roads);
 
-    const ordersCol = el('div', 'roads-col');
+    const ordersCol = el('div', 'build-page roads-col');
     ordersCol.append(section(t('buildcat.orders')));
     const orders = el('div', 'build-grid');
     for (const mode of ['gather', 'clear', 'remove'] as const) {
@@ -144,9 +142,8 @@ export class BuildMenu extends Panel {
     }
     ordersCol.append(orders);
 
-    split.append(roadsCol, ordersCol);
-    roadsPage.append(split);
-    this.addTab(tabs, content, 'roads', t('buildcat.roads'), roadsPage);
+    this.addTab(tabs, content, 'roads', t('buildcat.roads'), roadsCol);
+    this.addTab(tabs, content, 'orders', t('buildcat.orders'), ordersCol);
 
     this.index.append(tabs);
     this.body.append(content);

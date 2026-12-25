@@ -24,8 +24,8 @@
   --btn-active-border: #ffe58f;
   --amber-100: #fef4d1;
   --amber-300: #f8d26e;
-  --font-medieval: 'Cinzel', serif;
-  --font-body: 'Inter', system-ui, sans-serif;
+  --font-medieval: var(--paper-type);
+  --font-body: var(--paper-type);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -836,11 +836,7 @@ body {
   z-index: 45;
 }
 
-.main-menu.in-difficulty {
-  justify-content: center;
-  align-items: center;
-  padding: 16px;
-}
+
 
 .overlay-card {
   width: min(420px, 100%);

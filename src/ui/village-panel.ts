@@ -29,6 +29,7 @@ const BUSY_KINDS: readonly BusyKind[] = ['work', 'walk', 'rest', 'idle'];
 const TRACK_REFRESH_TICKS = 10;
 
 export interface VillagePanelActions {
+  drawPortrait(c: Citizen, canvas: HTMLCanvasElement): void;
   /** Kamerayı karoya kaydırır. */
   focusTile(x: number, y: number): void;
   /** Haritada görünen köylünün şu anki işi (görselden). */
@@ -102,6 +103,11 @@ function formatContribution(avg: number): string {
  * Köylüler (arama + aile listesi + köylü kartı) ve İş takibi (canlı durum ve meslek süzgeci).
  */
 export class VillagePanel extends Panel {
+  private readonly summary = el('div', 'village-summary');
+  private readonly filters = el('div', 'track-filters');
+  private readonly profile = el('div', 'citizen-profile');
+  private readonly portrait = el('canvas', 'citizen-portrait');
+  private portraitKey = '';
   private readonly overview = el('div', 'village-overview');
   private readonly listBox = el('div', 'citizen-list');
   private readonly detail = el('div', 'citizen-detail');
@@ -139,7 +145,7 @@ export class VillagePanel extends Panel {
     });
     // Arama kutusuna yazarken oyun kısayolları çalışmasın.
     this.search.addEventListener('keydown', (e) => e.stopPropagation());
-    this.index.append(this.modeBox, this.search);
+    this.index.append(this.modeBox, this.summary, this.search, this.filters, this.profile);
     this.body.append(this.overview, this.listBox, this.trackBox, this.detail);
     this.detail.hidden = true;
   }
@@ -154,6 +160,7 @@ export class VillagePanel extends Panel {
     }
     this.trackShape = '';
     this.invalidate();
+    this.index.scrollTop = 0;
     this.body.scrollTop = 0;
   }
 
@@ -162,6 +169,7 @@ export class VillagePanel extends Panel {
     this.selected = id;
     this.actions.selectCitizen(id);
     this.invalidate();
+    this.index.scrollTop = 0;
     this.body.scrollTop = 0;
   }
 
@@ -192,6 +200,9 @@ export class VillagePanel extends Panel {
     this.listBox.hidden = !isList;
     this.trackBox.hidden = !isTrack;
     this.detail.hidden = !inDetail;
+    this.profile.hidden = !inDetail;
+    this.summary.hidden = !isOverview;
+    this.filters.hidden = !isTrack;
 
     if (c) {
       this.renderDetail(state, c);
@@ -209,6 +220,8 @@ export class VillagePanel extends Panel {
           ],
           this.mode,
           (m) => {
+            this.body.scrollTop = 0;
+            this.index.scrollTop = 0;
             this.mode = m;
             this.jobMenuOpen = false;
             this.trackShape = '';
@@ -238,6 +251,8 @@ export class VillagePanel extends Panel {
       meterCard(t('village.health'), health, health < 50, 'health'),
       meterCard(t('village.happiness'), mood, mood < 40, moodIconId(mood)),
     );
+
+    this.summary.replaceChildren(meters);
 
     // Mutluluğu etkileyenler dökümü: happinessFactors tüm köylüler için toplanır.
     const breakdownHead = section(t('village.happyBreakdown'));
@@ -312,13 +327,13 @@ export class VillagePanel extends Panel {
     }, 'section-toggle');
 
     if (!this.pyramidOpen) {
-      this.overview.replaceChildren(meters, breakdownHead, breakdownBox, section(t('village.people')), grid, toggle);
+      this.overview.replaceChildren(breakdownHead, breakdownBox, section(t('village.people')), grid, toggle);
       return;
     }
     const pyramid = agePyramid(bands, { men: t('village.men'), women: t('village.women') }, (b) =>
       t('village.pyramidTip', { band: b.label, men: b.men, women: b.women }),
     );
-    this.overview.replaceChildren(meters, breakdownHead, breakdownBox, section(t('village.people')), grid, toggle, pyramid);
+    this.overview.replaceChildren(breakdownHead, breakdownBox, section(t('village.people')), grid, toggle, pyramid);
   }
 
   private jobText(state: GameState, c: Citizen): string {
@@ -490,7 +505,8 @@ export class VillagePanel extends Panel {
       }
       this.trackEmpty = el('p', 'panel-empty', t('track.filterEmpty'));
       this.trackEmpty.hidden = true;
-      this.trackBox.replaceChildren(busy, pickerWrap, this.trackEmpty, rows, el('div', 'track-hint', t('track.hint')));
+      this.filters.replaceChildren(busy, pickerWrap);
+      this.trackBox.replaceChildren(this.trackEmpty, rows, el('div', 'track-hint', t('track.hint')));
     }
 
     // Metinler ve durum süzgeci görünürlüğü: her yenilemede yerinde.
@@ -599,12 +615,21 @@ export class VillagePanel extends Panel {
     const follow = button(t('citizen.follow'), () => this.actions.follow(c.id), 'btn btn-lg btn-wide');
     follow.disabled = this.actions.activity(c.id) === null;
     const btns = el('div', 'citizen-actions');
+    follow.prepend(svgIcon('user'));
+    homeBtn.prepend(svgIcon('houseMark'));
+    jobBtn.prepend(svgIcon('hammerMark'));
     btns.append(follow, homeBtn, jobBtn);
 
     const factors = happinessFactors(state, c, happinessContext(state, dailyServices(state, null)));
     const mood = el('div', 'stat-grid');
     for (const f of factors) mood.append(statRow(t(f.key), `${f.value > 0 ? '+' : ''}${f.value}`, f.value < 0 ? 'warn' : 'good'));
-    this.detail.replaceChildren(head, sub, meters, rows, section(t('citizen.happyFactors')), mood, section(t('citizen.family')), family, btns);
+    const key = [c.id, Math.floor(age), job?.type, c.gender].join('|');
+    if (this.portraitKey !== key) {
+      this.actions.drawPortrait(c, this.portrait);
+      this.portraitKey = key;
+    }
+    this.profile.replaceChildren(head, sub, this.portrait, btns);
+    this.detail.replaceChildren(meters, rows, section(t('citizen.happyFactors')), mood, section(t('citizen.family')), family);
   }
 
   private activityText(id: number): string {
@@ -626,6 +651,7 @@ export class VillagePanel extends Panel {
 
   /** Panel kapanınca köylü kartı da kapanır; seçili sekme hatırlanır. */
   override setOpen(open: boolean): void {
+    if (!open) this.portraitKey = '';
     if (!open && this.selected !== null) {
       this.selected = null;
       this.actions.selectCitizen(null);

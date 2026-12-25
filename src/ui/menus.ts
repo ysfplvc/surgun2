@@ -83,7 +83,8 @@ export class MainMenu extends Overlay {
   constructor(host: HTMLElement, actions: MainMenuActions) {
     super(host);
     this.root.classList.add('main-menu');
-    this.card.append(
+    const front = el('div', 'frontispiece');
+    front.append(
       el('h1', 'game-title font-medieval', t('game.title')),
       el('p', 'game-subtitle', t('menu.subtitle')),
     );
@@ -149,7 +150,7 @@ export class MainMenu extends Overlay {
     };
     paintTutorial();
     this.difficultyBox.append(tutorialBtn, button(t('ui.back'), () => this.showDifficulty(false), 'btn'));
-    this.card.append(this.mainButtons, this.difficultyBox);
+    this.card.append(front, this.mainButtons, this.difficultyBox);
     this.showDifficulty(false);
   }
 
@@ -265,7 +266,7 @@ export class SettingsPanel extends Overlay {
 
   constructor(host: HTMLElement, private readonly actions: SettingsActions) {
     super(host);
-    this.root.classList.add('top');
+    this.root.classList.add('top', 'settings-overlay');
     this.card.classList.add('folio');
     this.card.append(modalHead(el('span', 'font-medieval', t('settings.title')), () => actions.back()), this.preferences, this.body);
   }
@@ -281,13 +282,16 @@ export class SettingsPanel extends Overlay {
     const preferencesTop = this.preferences.scrollTop;
     const a = this.actions.audio();
     let q = this.actions.quality();
-    const mute = button(t(a.muted ? 'settings.muteOn' : 'settings.muteOff'), () => {
-      this.actions.setAudio({ muted: !this.actions.audio().muted });
-      const muted = this.actions.audio().muted;
-      mute.textContent = t(muted ? 'settings.muteOn' : 'settings.muteOff');
-      mute.classList.toggle('active', !muted);
-    }, 'btn btn-wide');
-    mute.classList.toggle('active', !a.muted);
+    const toggle = (key: string, enabled: boolean, change: (value: boolean) => void) => {
+      const row = el('label', 'graphic-switch ledger-switch');
+      const input = el('input');
+      input.type = 'checkbox';
+      input.checked = enabled;
+      input.addEventListener('change', () => change(input.checked));
+      row.append(t(key), input);
+      return row;
+    };
+    const mute = toggle('settings.audioEnabled', !a.muted, on => this.actions.setAudio({ muted: !on }));
     const qualityRow = el('div', 'chip-row');
     for (const level of QUALITIES) {
       const b = button(t(`settings.quality.${level}`), () => {
@@ -345,17 +349,7 @@ export class SettingsPanel extends Overlay {
       qualityRow,
       el('p', 'menu-hint', t('settings.qualityHint')),
       details,
-      (() => {
-        const on = this.actions.showFps();
-        const b = button(t(on ? 'settings.fpsOn' : 'settings.fpsOff'), () => {
-          this.actions.setShowFps(!this.actions.showFps());
-          const enabled = this.actions.showFps();
-          b.textContent = t(enabled ? 'settings.fpsOn' : 'settings.fpsOff');
-          b.classList.toggle('active', enabled);
-        }, 'btn btn-wide');
-        b.classList.toggle('active', on);
-        return b;
-      })(),
+      toggle('settings.fps', this.actions.showFps(), on => this.actions.setShowFps(on)),
       button(t('ui.back'), () => this.actions.back(), 'btn btn-lg btn-wide'),
     );
     this.preferences.scrollTop = preferencesTop;
@@ -419,6 +413,7 @@ export interface SavePanelActions {
 
 export class SavePanel extends Overlay {
   private readonly title = el('span', 'font-medieval');
+  private readonly recent = el('div', 'book-index recent-saves');
   private readonly list = el('div', 'save-list');
   private armed: string | null = null;
 
@@ -426,7 +421,7 @@ export class SavePanel extends Overlay {
     super(host);
     this.root.classList.add('top', 'save-overlay');
     this.card.classList.add('folio');
-    this.card.append(modalHead(this.title, () => actions.back()), el('div', 'book-index'), this.list);
+    this.card.append(modalHead(this.title, () => actions.back()), this.recent, this.list);
   }
 
   open(mode: 'save' | 'load', saves: SaveMeta[]): void {
@@ -437,8 +432,12 @@ export class SavePanel extends Overlay {
   }
 
   private render(mode: 'save' | 'load', saves: SaveMeta[]): void {
+    this.recent.replaceChildren();
     this.list.replaceChildren();
-    const slots: SlotId[] = mode === 'save' ? [...MANUAL_SLOTS] : [...MANUAL_SLOTS, ...AUTO_SLOTS];
+    const ordered = [...saves].sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
+    const auto = ordered.find(s => AUTO_SLOTS.some(id => id === s.slot));
+    const manual = ordered.find(s => MANUAL_SLOTS.some(id => id === s.slot));
+    const slots: SlotId[] = mode === 'save' ? [...MANUAL_SLOTS] : ordered.map(s => s.slot);
     const bySlot = new Map(saves.map((s) => [s.slot, s]));
     if (mode === 'load' && saves.length === 0) {
       this.list.append(el('p', 'menu-hint', t('save.none')));
@@ -480,7 +479,14 @@ export class SavePanel extends Overlay {
         buttons.append(delBtn);
       }
       row.append(thumb, info, buttons);
-      this.list.append(row);
+      if (mode === 'load' && meta && (meta === manual || meta === auto)) {
+        this.recent.append(el('div', 'panel-section', t(meta === auto ? 'save.latestAuto' : 'save.latestManual')), row);
+      } else if (mode === 'save' && slot === MANUAL_SLOTS[0]) {
+        this.recent.append(row);
+      } else {
+        if (mode === 'load' && !this.list.childElementCount) this.list.append(el('div', 'panel-section', t('save.archive')));
+        this.list.append(row);
+      }
     }
   }
 }

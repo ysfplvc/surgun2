@@ -308,6 +308,10 @@ export class GameRenderer {
   }
 
   /** Seçili köylünün ayağının altında halka. */
+  drawPortrait(state: GameState, citizen: GameState['citizens'][number], canvas: HTMLCanvasElement): void {
+    this.world?.citizens.drawPortrait(this.renderer, state, citizen, canvas);
+  }
+
   selectCitizen(id: number | null): void {
     if (this.world) this.world.citizens.selectedId = id;
   }

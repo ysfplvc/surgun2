@@ -41,6 +41,7 @@ export interface PoseInput {
   look?: number;
   chat?: boolean;
   warm?: boolean;
+  feast?: 'drum' | 'dance';
   foundation?: boolean;
   climb?: boolean;
   sow?: boolean;
@@ -208,6 +209,8 @@ export class CitizenRig {
     const { t, r } = this;
     const { step, walking, act, carry, barrow, work } = input;
     const time = input.time ?? work;
+    const beat = input.feast ? time * Math.PI * 3.6 : 0;
+    const dance = input.feast === 'dance' ? Math.sin(beat) : 0;
     const gait = input.gait;
     const speed = gait ? gait.speed : walking ? Math.min(1.25, input.speed ?? 1) : 0;
     const phase = gait ? Math.cos(step) : Math.sin(step);
@@ -232,8 +235,8 @@ export class CitizenRig {
       0.009 * breath +
       (hit ? (low ? 0.28 : 0.1) + (low ? 0.24 : 0.16) * impact - 0.17 * wind : 0) +
       (input.harvest ? 0.36 : 0.86) * pick;
-    const twist = (two ? 0.41 : 0.12) * (wind - impact) + 0.085 * phase * speed + (input.sow ? 0.24 * Math.sin(work * 4) : 0);
-    const bob = speed * (app.child ? 0.005 : 0.003) * Math.cos(2 * step) - crouch;
+    const twist = (two ? 0.41 : 0.12) * (wind - impact) + 0.085 * phase * speed + (input.sow ? 0.24 * Math.sin(work * 4) : 0) + dance * 0.33;
+    const bob = speed * (app.child ? 0.005 : 0.003) * Math.cos(2 * step) - crouch - 0.029 * dance * dance;
     // Ayak uç konumdayken dizi kilitlemeden erişebileceği en yüksek kalça.
     const legReach = gait ? Math.max(gait.reach, Math.hypot(gait.plantedX, gait.plantedZ)) * gait.blend : 0;
     const hip = Math.min(RIG.hip + bob, RIG.ankle + Math.sqrt(Math.max(0.052, (RIG.thigh + RIG.shin - 0.001) ** 2 - legReach ** 2)));
@@ -270,7 +273,7 @@ export class CitizenRig {
       const support = right === (step < Math.PI);
       const u = (step / Math.PI) % 1;
       const arc = gait ? (support ? 0 : Math.sin(Math.PI * u) ** 2 * gait.blend) : Math.max(0, Math.cos(step) * side) * speed;
-      const lift = arc * (input.climb ? 0.118 : 0.026);
+      const lift = arc * (input.climb ? 0.118 : 0.026) + Math.max(0, dance * side) * 0.055;
       const footX = gait ? gait.blend * (support ? gait.plantedX : gait.reach * (2 * smooth(0, 1, u) - 1)) : swing * side;
       const yaw = Math.sin(step) * speed * side;
       this.chain(
@@ -343,6 +346,18 @@ export class CitizenRig {
         lx = 0.105;
         ly = -0.163 + wind * 0.042;
       }
+    } else if (input.feast === 'drum') {
+      x = lx = 0.15;
+      y = -0.025 + 0.058 * Math.sin(beat);
+      ly = -0.025 - 0.058 * Math.sin(beat);
+      z = 0.042;
+      lz = -z;
+    } else if (input.feast === 'dance') {
+      x = lx = 0.14;
+      y = 0.062 + dance * 0.075;
+      ly = 0.062 - dance * 0.075;
+      z = 0.11 + Math.cos(beat) * 0.092;
+      lz = -z;
     } else if (input.sow || input.chat || input.warm) {
       x = 0.15;
       y = -0.061 + 0.048 * Math.sin(time * 4);
@@ -442,6 +457,7 @@ export function emitVillager(
       else if (level > 1 && app.look === 'woman' && !role) put(md.coif, rig.head);
     }
   }
+  if (input.feast === 'drum' && level > 0) put(md.drum, rig.torso);
   if (act && !input.sow && (act !== 'gather' || input.harvest)) put(md.tools[act], rig.tool);
   if (input.barrow) {
     put(md.barrow, rig.base);

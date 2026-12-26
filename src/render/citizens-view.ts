@@ -187,7 +187,7 @@ export class CitizensView {
         geo === md.boot ||
         geo === md.simpleArm ||
         geo === md.simpleLeg;
-      const mesh = new THREE.InstancedMesh(geo, this.full, CAPACITY * (double ? 2 : 1));
+      const mesh = new THREE.InstancedMesh(geo, this.full, geo === md.drum ? 1 : CAPACITY * (double ? 2 : 1));
       mesh.count = 0;
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.frustumCulled = false;
@@ -614,6 +614,7 @@ export class CitizensView {
     v.leg = leg;
     const pose = v.pose;
     pose.act = null;
+    pose.feast = undefined;
     pose.chat = pose.warm = pose.climb = pose.sow = pose.harvest = pose.foundation = false;
     v.threshold = false;
     v.local = v.working = false;
@@ -667,6 +668,7 @@ export class CitizensView {
           this.winter,
           crew,
           first,
+          v.app.child,
         );
         v.arrived = true;
       }
@@ -763,6 +765,10 @@ export class CitizensView {
           act = null;
           pose.warm = pose.chat = false;
         } else if (station.pile) act = 'gather';
+        else if (leg.festivalSlot !== undefined && state.events.feast && state.events.feast.until > state.tick) {
+          pose.feast = leg.festivalSlot === 0 ? 'drum' : 'dance';
+          pose.warm = pose.chat = false;
+        }
       } else if (building?.field || act === 'chop' || act === 'mine') act = null;
       if (act || pose.sow) {
         v.working = true;

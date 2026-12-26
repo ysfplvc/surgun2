@@ -2,6 +2,7 @@ import type { BuildingType } from '../data/buildings';
 import { TERRAIN } from '../data/map';
 import { mapSize, tileIndex, inBounds, type WorldMap } from '../sim/map';
 import { buildingRect, type Grids } from '../sim/placement';
+import { PLACES } from '../sim/festivals';
 import type { AgentLeg, Building, GameState } from '../sim/state';
 import { hasTree } from '../sim/trees';
 import { tileHash } from './coords';
@@ -238,6 +239,7 @@ export class WorkRoute {
     winter: boolean,
     crew?: WorkCrew,
     initial = false,
+    child = false,
   ) {
     this.crowded = crew?.crowded ?? false;
     this.count = this.index = this.wait = 0;
@@ -303,7 +305,19 @@ export class WorkRoute {
       } else if (chop && b?.type === 'woodcutter_camp') this.add(b.x + b.w / 2 + 0.18, b.y + b.h / 2 + 0.84, Math.PI / 2);
     } else if (leg.kind === 'square') {
       const square = state.buildings.find((o) => o.type === 'town_square');
-      if (square) {
+      const spot = leg.festivalSlot === undefined ? undefined : PLACES[leg.festivalSlot];
+      if (square && spot) {
+        const [dx, dz] = spot;
+        this.add(square.x + 2 + dx, square.y + 2 + dz, Math.atan2(dz, -dx), 1, 0.025);
+        // Çocuklar ateşe yaklaşmadan, kendi yerlerinin iki yanında adımlasın.
+        if (child && leg.festivalSlot !== 0) {
+          const shift = 0.19 / Math.hypot(dx, dz);
+          for (const side of [-1, 1]) {
+            const x = dx + dz * shift * side, z = dz - dx * shift * side;
+            this.add(square.x + 2 + x, square.y + 2 + z, Math.atan2(z, -x), 0.85, 0.025);
+          }
+        }
+      } else if (square) {
         const a = id * 2.4,
           rad = winter ? 0.92 : 1.35;
         this.add(square.x + square.w / 2 + Math.cos(a) * rad, square.y + square.h / 2 - Math.sin(a) * rad, a + Math.PI, 1, 0.052);

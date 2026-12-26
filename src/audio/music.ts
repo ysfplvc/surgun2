@@ -1,6 +1,7 @@
 import type { SeasonId } from '../data/calendar';
 import type { AudioEngine } from './engine';
-import { drone, flute, pluck } from './synth';
+import { drone, flute, pluck, thud } from './synth';
+import type { FestivalKind } from '../sim/state';
 
 /**
  * Üretken ortaçağ müziği (M7): ud arpejleri, kaval ezgisi ve dem.
@@ -69,10 +70,42 @@ function note(root: number, mode: readonly number[], degree: number): number {
 export class MusicPlayer {
   private restUntil = 0;
   private started = false;
+  private normal?: GainNode;
+  private festival: FestivalKind | null = null;
+  private beatAt = 0;
+  private step = 0;
 
-  update(e: AudioEngine, season: SeasonId): void {
+  update(e: AudioEngine, season: SeasonId, festival: FestivalKind | null): void {
     if (!e.ready) return;
     const now = e.now;
+    if (!this.normal) {
+      this.normal = e.ctx!.createGain();
+      this.normal.connect(e.music);
+      // Yankı da müzik sesini ve şenlik geçişini izlesin.
+      const send = e.ctx!.createGain();
+      send.gain.value = 0.5;
+      e.music.connect(send).connect(e.reverb);
+    }
+    if (this.festival !== festival) {
+      this.festival = festival;
+      this.normal.gain.setTargetAtTime(festival ? 0 : 1, now, 0.19);
+      this.step = 0;
+      this.beatAt = now + 0.12;
+    }
+    if (festival) {
+      if (e.settings.muted || !e.settings.music || now + 0.15 < this.beatAt) return;
+      const beat = 60 / 108;
+      const t = Math.max(this.beatAt, now + 0.03);
+      const i = this.step++ % 16;
+      const melody = festival === 'harvest' ? REEL : WINTER;
+      const pitch = melody[i]!;
+      if (i % 2 === 0) thud(e,t,{bus:e.music,gain:0.32});
+      pluck(e,t,pitch-12,{bus:e.music,gain:0.8},beat*1.3);
+      pluck(e,t+beat/2, i<8 ? 57 : 60, {bus:e.music,gain:0.52},beat);
+      if (pitch && this.step % 32 < 24) flute(e,t,pitch,beat*0.83,{bus:e.music,gain:0.53});
+      this.beatAt = t + beat;
+      return;
+    }
     if (!this.started) {
       this.started = true;
       this.restUntil = now + 4;
@@ -91,7 +124,7 @@ export class MusicPlayer {
     const beat = 60 / style.bpm;
     const bar = beat * 3;
     const phrases = 3 + Math.floor(Math.random() * 2);
-    const out = { bus: e.music, wet: 0.5 };
+    const out = { bus: this.normal! };
     let t = start;
     let melody = 7 + Math.floor(Math.random() * 3); // kavalın başladığı derece (bir oktav yukarıda)
     for (let p = 0; p < phrases; p++) {
@@ -135,3 +168,6 @@ export class MusicPlayer {
     return t + bar * 2;
   }
 }
+
+const REEL = [69,72,76,74,72,69,67,69,72,76,79,76,74,72,67,69];
+const WINTER = [69,71,72,76,74,72,71,69,67,69,72,74,72,71,67,69];

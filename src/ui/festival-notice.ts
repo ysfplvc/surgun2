@@ -1,88 +1,69 @@
-import { TICKS_PER_DAY } from '../data/calendar';
 import { t } from '../i18n';
+import { TICKS_PER_DAY } from '../data/calendar';
+import { feastPreview } from '../sim/festivals';
 import { storedFood } from '../sim/queries';
-import type { Decision, GameState } from '../sim/state';
+import type { Decision, FeastSize, GameState } from '../sim/state';
+import type { DecisionChoice } from '../sim/systems/events';
 import { button, el } from './dom';
 import { svgIcon } from './icons';
 
 type Festival = Extract<Decision, { kind: 'festival' }>;
 
-/** Bildirim ve çandaki kısayol aynı teklifin simülasyon saatini izler. */
-export class FestivalNotice {
-  private readonly root = el('aside', 'festival-notice');
-  private readonly toggle = button('', () => this.expand(!!this.details.hidden), 'festival-toggle');
-  private readonly details = el('div', 'festival-details');
-  private readonly remaining = el('span', 'festival-time');
+export class FeastOptions {
+  readonly root = el('div', 'feast-options');
   private readonly cost = el('div', 'festival-cost');
   private readonly effect = el('p', 'festival-effect');
+  private readonly reserve = el('p', 'festival-reserve');
   private readonly yes: HTMLButtonElement;
-  readonly entry: HTMLButtonElement;
-  private id: number | null = null;
-  private days = -1;
-  private tick = -1;
-  private beer = -1;
+  private readonly sizes = el('div', 'feast-sizes');
+  private size: FeastSize = 'normal';
+  private lastDay = -1;
+  private lastFood = -1;
+  private lastBeer = -1;
+  private lastText = '';
 
-  constructor(host: HTMLElement, open: () => void, answer: (id: number, choice: 'celebrate' | 'skip') => void) {
-    this.entry = button('', () => { open(); this.expand(true); }, 'btn festival-shortcut');
-    this.yes = button(t('decision.celebrate'), () => {
-      if (this.id !== null) answer(this.id, 'celebrate');
-    }, 'festival-yes');
-    const skip = button(t('decision.skip'), () => {
-      if (this.id !== null) answer(this.id, 'skip');
-    }, 'festival-skip');
+  constructor(private state: GameState, private offer: Festival, answer: (id: number, choice: DecisionChoice) => void) {
+    for (const size of ['small','normal','grand'] as const) {
+      const pick = button(t('feast.' + size), () => {
+        this.size = size;
+        this.lastDay = -1;
+        this.refresh();
+      }, 'feast-size');
+      pick.dataset.size = size;
+      this.sizes.append(pick);
+    }
+    this.yes = button(t('decision.celebrate'), () => answer(offer.id, this.size === 'normal' ? 'celebrate' : this.size), 'festival-yes');
+    const skip = button(t('decision.skip'), () => answer(offer.id, 'skip'), 'festival-skip');
     const actions = el('div', 'festival-actions');
     actions.append(this.yes, skip);
-    this.details.append(this.cost, this.effect, el('p', '', t('decision.festival.timeout')), actions);
-    this.root.append(this.toggle, this.details);
-    this.close();
-    host.append(this.root);
+    this.root.append(this.sizes, this.cost, this.effect, this.reserve, el('p', '', t('decision.festival.timeout')), actions);
+    this.refresh();
   }
 
-  private expand(on: boolean): void {
-    this.details.hidden = !on;
-    this.toggle.setAttribute('aria-expanded', String(on));
-    this.toggle.title = t(on ? 'decision.festival.collapse' : 'decision.festival.expand');
-    this.root.classList.toggle('compact', !on);
-    this.root.scrollTop = 0;
-  }
-
-  close(): void {
-    this.id = null;
-    this.root.hidden = this.entry.hidden = true;
-  }
-
-  update(state: GameState, offer: Festival | undefined): void {
-    if (!offer) {
-      if (this.id !== null) this.close();
-      return;
+  refresh(): void {
+    // Hane ve nüfus taramasını yalnızca stok, gün veya seçim değişince yap.
+    const day = Math.floor(this.state.tick / TICKS_PER_DAY);
+    const food = storedFood(this.state);
+    const beer = this.state.resources.beer;
+    if (day === this.lastDay && food === this.lastFood && beer === this.lastBeer) return;
+    if (this.lastDay < 0) {
+      for (const b of this.sizes.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.size === this.size));
     }
-    const fresh = this.id !== offer.id;
-    if (!fresh && state.tick === this.tick) return;
-    this.tick = state.tick;
-    const days = Math.max(0, Math.ceil((offer.expiresTick - state.tick) / TICKS_PER_DAY));
-    if (fresh) {
-      this.id = offer.id;
-      const icon = svgIcon(offer.festival === 'harvest' ? 'food' : 'snowflake');
-      this.toggle.replaceChildren(icon, el('strong', '', t('festival.' + offer.festival)), this.remaining, el('span', 'festival-fold'));
-      this.root.hidden = this.entry.hidden = false;
-      this.expand(true);
-    }
-    if (fresh || this.days !== days) {
-      this.days = days;
-      const left = t('decision.festival.remaining', { days });
-      this.remaining.textContent = left;
-      this.root.classList.toggle('ending', days <= 3);
-      this.entry.textContent = t('decision.festival.title', { festival: 'festival.' + offer.festival }) + ' · ' + left;
-    }
-    const beer = Math.min(offer.beer, Math.floor(state.resources.beer));
-    const shortage = storedFood(state) < offer.food;
-    if (fresh || beer !== this.beer || this.yes.disabled !== shortage) {
-      this.beer = beer;
-      this.yes.disabled = shortage;
-      const amount = beer < offer.beer ? `${beer}/${offer.beer}` : beer;
-      this.cost.replaceChildren(svgIcon('food'), t('decision.festival.food', { food: offer.food }),
-        svgIcon('beer'), t('decision.festival.beer', { beer: amount }));
-      this.effect.textContent = t(shortage ? 'cmd.notEnoughFood' : beer < offer.beer ? 'decision.festival.noBeer' : 'decision.festival.body');
-    }
+    this.lastDay = day;
+    this.lastFood = food;
+    this.lastBeer = beer;
+    const p = feastPreview(this.state, this.offer, this.size);
+    const months = p.months.toFixed(1).replace('.', ',');
+    const key = [this.size, p.affordable, months, p.days, p.bonus, Math.floor(p.beer)].join('/');
+    if (this.lastText === key) return;
+    this.lastText = key;
+    const amount = p.beer < p.wanted ? Math.floor(p.beer) + '/' + p.wanted : p.wanted;
+    this.cost.replaceChildren(svgIcon('food'), t('decision.festival.food', { food: p.food }),
+      svgIcon('beer'), t('decision.festival.beer', { beer: amount }));
+    this.effect.textContent = t('feast.effect', { joy: p.joy, days: p.days }) +
+      (p.bonus ? t('feast.bonus', { n: p.bonus }) : '');
+    this.reserve.textContent = p.affordable ? t('feast.reserve', { months }) : t('cmd.notEnoughFood');
+    this.reserve.classList.toggle('warn', !p.affordable || p.months < 3);
+    this.yes.disabled = !p.affordable;
   }
 }

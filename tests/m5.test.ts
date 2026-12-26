@@ -91,7 +91,7 @@ describe('M5: kararlar ve göç', () => {
     s.tick = Math.ceil(s.tick / TICKS_PER_MONTH) * TICKS_PER_MONTH;
     monthlyEvents(s, FESTIVAL_MONTHS[1]!);
     const offer = s.decisions.find(d => d.kind === 'festival')!;
-    runBot(s, 'reasonable', { manualFestivals: true });
+    runBot(s, 'reasonable', { manualDecisions: true });
     expect(s.decisions).toContain(offer);
     runTicks(s, offer.expiresTick - s.tick - 1);
     expect(s.decisions).toContain(offer);

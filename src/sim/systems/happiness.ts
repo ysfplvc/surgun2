@@ -100,7 +100,7 @@ export function happinessFactors(state: GameState, c: Citizen, ctx: HappinessCon
   if (c.health < 70) add('happy.lowHealth', (HAPPINESS.lowHealthPer10 * (70 - c.health)) / 10);
   const travel = ctx.travel.get(c.id);
   if (travel !== undefined && travel < LONG_WALK_FACTOR) add('happy.longWalk', HAPPINESS.longWalk);
-  if (state.events.festivalUntil > state.tick) add('happy.festival', HAPPINESS.festival);
+  if (state.events.festivalUntil > state.tick) add('happy.festival', state.events.feast?.joy ?? HAPPINESS.festival);
   else if (state.events.festivalSkippedUntil > state.tick) add('happy.festivalSkipped', HAPPINESS.festivalSkipped);
   if (c.memory <= -0.5) add('happy.grief', c.memory);
   else if (c.memory >= 0.5) add('happy.joy', c.memory);

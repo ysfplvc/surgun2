@@ -839,6 +839,25 @@ body:has(.alert-banner:not([hidden])) .tutorial-card { top: calc(var(--below-hud
 .settings-overlay .ledger-switch input:checked { background: var(--pressed); }
 .ledger-switch input:checked::before { transform: translateX(20px); }
 
+button.season-cluster { border: 0; background: none; color: inherit; cursor: pointer; }
+button.season-cluster:hover { color: #ffda83; }
+.calendar-date { font-size: 19px; margin-block: 12px; color: var(--pressed); }
+.tradition { display: grid; grid-template-columns: 35px 1fr; align-items: center; padding-block: 7px; border-bottom: var(--rule); font-size: 16px; }
+.tradition .ui-svg { grid-row: span 2; width: 28px; height: 28px; }
+.tradition span { font-size: 14px; }
+.calendar-month { display: grid; grid-template-columns: 32% 1fr; align-items: center; padding: 9px 7px; border-bottom: var(--rule); font-size: 16px; }
+.calendar-month small { display: block; font-weight: 500; color: var(--ink-2); }
+.calendar-month.current { background: #ac803420; box-shadow: inset 3px 0 var(--pressed); color: var(--pressed); }
+.calendar-month > div { line-height: 1.16; }
+.feast-sizes { display: flex; gap: 4px; margin-bottom: 5px; }
+.feast-size,.notice-next { cursor:pointer; flex: 1; font: 700 15px var(--paper-type); background: transparent; color: var(--ink); border: 0; border-bottom: var(--rule); min-height: 34px; }
+.feast-size[aria-pressed=true] { color: var(--pressed); background:#95641412; box-shadow:inset 0 -3px var(--pressed); }
+.notice-next { width: 100%; color: var(--pressed); }
+.festival-effect { color: var(--pressed); font-weight: 700; }
+.festival-details .menu-buttons .btn,.festival-details > .btn { min-height: 40px; background:var(--pressed); color:var(--cream); font-size: 15px; }
+.festival-details .decision-list { max-height: none; padding-left: 15px; }
+.festival-details .decision-auto { color:var(--ink); font-size:14px; }
+.festival-details .menu-hint { font-size:14px; }
 /* Şenlik duyurusu oyunu ve harita kontrollerini açık tutar. */
 body:is(.in-menu,.panel-open) .festival-notice,
 #ui-root:has(.overlay:not([hidden])) .festival-notice { display: none; }
@@ -908,7 +927,10 @@ body:is(.in-menu,.panel-open) .festival-notice,
 @media (max-width: 960px), (max-height: 480px) {
   #ui-root:has(.fps-meter:not([hidden])) .festival-notice { --notice-top: calc(var(--below-hud) + 21px); }
   .festival-notice { font-size: 14px; }
-  .festival-details { padding: 6px 12px 9px; }
+  .festival-details { padding: 4px 12px 7px; }
+  .festival-notice .festival-details p { margin: 2px 0; line-height: 1.13; }
+  .festival-notice .festival-toggle { min-height: 37px; }
+  .feast-sizes { margin-bottom: 2px; }
   .festival-actions { margin-top: 5px; }
 }
 @media (max-width: 645px) {

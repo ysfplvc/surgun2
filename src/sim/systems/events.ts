@@ -2,11 +2,12 @@ import { TICKS_PER_DAY } from '../../data/calendar';
 import { CLOTHES_LIFE_DAYS, TOOL_LIFE_DAYS } from '../../data/economy';
 import { FAMILY_NAMES, FEMALE_NAMES, MALE_NAMES } from '../../data/names';
 import { AGE_ADULT, AGE_WORK } from '../../data/population';
-import { FOOD_EAT_ORDER } from '../../data/resources';
+import { FEASTS, feastPreview } from '../festivals';
+import type { FeastSize } from '../state';
+import { FOOD_EAT_ORDER, FOODS } from '../../data/resources';
 import {
   DECISION_DAYS,
   FESTIVAL_BEER_PER_PERSON,
-  FESTIVAL_DAYS,
   FESTIVAL_FOOD_PER_PERSON,
   FESTIVAL_MONTHS,
   FESTIVAL_SKIPPED_DAYS,
@@ -40,7 +41,7 @@ import {
 import { yearsToTicks } from '../calendar';
 import { createCitizen, createHousehold, newId } from '../entities';
 import { addLog } from '../log';
-import { ageOf, storedFood } from '../queries';
+import { ageOf } from '../queries';
 import { chance, nextFloat, nextInt, pick } from '../rng';
 import type { Citizen, Decision, GameState, MigrantFamily, MigrantPerson } from '../state';
 import { returnLoad, store } from '../storage';
@@ -85,26 +86,30 @@ function spendFood(state: GameState, amount: number): void {
   let left = amount;
   for (const id of FOOD_EAT_ORDER) {
     if (left <= 0) break;
-    const take = Math.min(state.resources[id], left);
+    const take = Math.min(state.resources[id], left / FOODS[id].nutrition);
     state.resources[id] -= take;
-    left -= take;
+    left -= take * FOODS[id].nutrition;
   }
 }
 
-function celebrate(state: GameState, d: Extract<Decision, { kind: 'festival' }>): boolean {
-  if (storedFood(state) < d.food) return false;
-  spendFood(state, d.food);
-  const beer = Math.min(state.resources.beer, d.beer);
+function celebrate(state: GameState, d: Extract<Decision, { kind: 'festival' }>, size: FeastSize): boolean {
+  const { food, beer, affordable, year, streak, count, joy, days } = feastPreview(state, d, size);
+  if (!affordable) return false;
+  spendFood(state, food);
   state.resources.beer -= beer;
-  const beerShare = d.beer > 0 ? beer / d.beer : 1;
-  state.events.festivalUntil = state.tick + Math.round(FESTIVAL_DAYS * (0.5 + 0.5 * beerShare)) * DAY;
-  state.events.festivalSkippedUntil = 0;
+  const events = state.events;
+  (events.traditions ??= {})[d.festival] = { year, streak, count };
+  events.feast = { kind: d.festival, size, until: state.tick + FEASTS[size].days * DAY, guests: [], joy };
+  events.festivalUntil = state.tick + days * DAY;
+  events.festivalSkippedUntil = 0;
   state.stats.festivals++;
   addLog(state, `log.festival.${d.festival}`, 'good', { beer: Math.round(beer) });
   return true;
 }
 
 function skipFestival(state: GameState, d: Extract<Decision, { kind: 'festival' }>): void {
+  const tradition = state.events.traditions?.[d.festival];
+  if (tradition) tradition.streak = 0;
   state.events.festivalSkippedUntil = state.tick + FESTIVAL_SKIPPED_DAYS * DAY;
   addLog(state, `log.festival.skipped`, 'warn', { festival: `festival.${d.festival}` });
 }
@@ -188,7 +193,7 @@ function acceptMigrants(state: GameState, d: Extract<Decision, { kind: 'migrants
 
 // ------------------------------------------------------------------ Kararlar
 
-export type DecisionChoice = 'celebrate' | 'skip' | 'accept' | 'reject' | 'first' | 'second';
+export type DecisionChoice = 'celebrate' | 'small' | 'grand' | 'skip' | 'accept' | 'reject' | 'first' | 'second';
 
 /** Süresi dolan kararın varsayılan cevabı. */
 export function defaultChoice(d: Decision): DecisionChoice {
@@ -197,7 +202,7 @@ export function defaultChoice(d: Decision): DecisionChoice {
 
 /** Bu karar türü için geçerli cevaplar. */
 export function validChoice(d: Decision, choice: DecisionChoice): boolean {
-  if (d.kind === 'festival') return choice === 'celebrate' || choice === 'skip';
+  if (d.kind === 'festival') return choice === 'celebrate' || choice === 'small' || choice === 'grand' || choice === 'skip';
   if (d.kind === 'migrants') return choice === 'accept' || choice === 'reject';
   return choice === 'first' || (choice === 'second' && d.options.length > 1);
 }
@@ -205,8 +210,8 @@ export function validChoice(d: Decision, choice: DecisionChoice): boolean {
 /** Kararı uygular. Kutlamaya gıda yetmezse false döner (karar açık kalır). */
 export function applyDecision(state: GameState, d: Decision, choice: DecisionChoice): boolean {
   if (d.kind === 'festival') {
-    if (choice === 'celebrate') {
-      if (!celebrate(state, d)) return false;
+    if (choice === 'celebrate' || choice === 'small' || choice === 'grand') {
+      if (!celebrate(state, d, choice === 'celebrate' ? 'normal' : choice)) return false;
     } else skipFestival(state, d);
   } else if (d.kind === 'migrants') {
     if (choice === 'accept') acceptMigrants(state, d);

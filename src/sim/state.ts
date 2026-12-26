@@ -225,6 +225,7 @@ export interface AgentPoint {
 
 /** Görev zincirinin bir ayağı: bir yere yürü, orada kal. */
 export interface AgentLeg {
+  festivalSlot?: number;
   plot?: number;
   fieldTask?: 'sow' | 'cut' | 'tend';
   kind: GoalKind;
@@ -442,7 +443,11 @@ export interface Stats {
   festivals: number;
 }
 
+export type FestivalKind = 'harvest' | 'midwinter';
+export type FeastSize = 'small' | 'normal' | 'grand';
 export interface VillageEvents {
+  feast?: { kind: FestivalKind; size: FeastSize; until: number; guests: number[]; joy: number };
+  traditions?: Partial<Record<FestivalKind, { year: number; streak: number; count: number }>>;
   /** Bayram neşesi / kutlanmayan bayramın burukluğu bu tick'e kadar sürer. */
   festivalUntil: number;
   festivalSkippedUntil: number;
@@ -465,7 +470,7 @@ export interface MigrantFamily {
 }
 
 export type Decision =
-  | { id: number; kind: 'festival'; festival: 'harvest' | 'midwinter'; expiresTick: number; food: number; beer: number }
+  | { id: number; kind: 'festival'; festival: FestivalKind; expiresTick: number; food: number; beer: number }
   | { id: number; kind: 'migrants'; expiresTick: number; families: MigrantFamily[]; plague: boolean }
   | { id: number; kind: 'lord'; expiresTick: number; options: LordRequest[] };
 

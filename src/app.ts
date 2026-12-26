@@ -66,8 +66,7 @@ import { GuidePanel } from './ui/guide-panel';
 import type { AnimalBundle, Bundle } from './sim/trade';
 import { TradePanel } from './ui/trade-panel';
 import { ProgressPanel } from './ui/progress-panel';
-import { FestivalNotice } from './ui/festival-notice';
-import { DecisionDialog } from './ui/decision-dialog';
+import { NoticeCenter } from './ui/decision-dialog';
 import { BuildingCard } from './ui/building-card';
 import { BUILDING_ICONS, BuildMenu, costText, materialsText, PlacementBar } from './ui/build-menu';
 import { toast } from './ui/dom';
@@ -148,8 +147,7 @@ export class App {
   private readonly settingsPanel: SettingsPanel;
   private readonly tutorial: Tutorial;
   private readonly perf: PerfMonitor;
-  private readonly festivalNotice: FestivalNotice;
-  private readonly decisionDialog: DecisionDialog;
+  private readonly notices: NoticeCenter;
   private readonly followPill: FollowPill;
   /** Kameranın izlediği köylü. */
   private followId: number | null = null;
@@ -177,6 +175,10 @@ export class App {
         this.economyPanel.showStocks(group);
       },
       openTrade: () => this.openTradeTab(),
+      openCalendar: () => {
+        this.openPanel('alerts');
+        this.alertsPanel.showTab('calendar');
+      },
       openAlerts: () => {
         this.openPanel('alerts');
         this.alertsPanel.showTab('active');
@@ -207,13 +209,22 @@ export class App {
       },
       close,
     });
-    this.festivalNotice = new FestivalNotice(uiRoot, close, (id, choice) => {
-      const result = resolveDecision(this.state, id, choice);
-      if (!result.ok) toast(t(result.reason), 'error');
-      this.updateDecisions();
+    this.notices = new NoticeCenter(uiRoot, {
+      closePanel: close,
+      trade: () => this.openTradeTab(),
+      resolve: (id, choice) => {
+        const result = resolveDecision(this.state, id, choice);
+        if (!result.ok) toast(t(result.reason), 'error');
+        this.updateDecisions();
+      },
+      autoAccept: () => this.autoAccept,
+      setAutoAccept: (on) => {
+        this.autoAccept = on;
+        localStorage.setItem(AUTO_ACCEPT_KEY, on ? '1' : '0');
+      },
     });
     this.alertsPanel = new AlertsPanel(uiRoot, {
-      festivalEntry: this.festivalNotice.entry,
+      entries: this.notices.entries,
       toggleAutoPause: () => {
         this.autoPause = !this.autoPause;
         localStorage.setItem(AUTO_PAUSE_KEY, this.autoPause ? '1' : '0');
@@ -387,19 +398,6 @@ export class App {
       back: () => this.closeSavePanel(),
     });
 
-    this.decisionDialog = new DecisionDialog(uiRoot, {
-      resolve: (id, choice) => {
-        const r = resolveDecision(this.state, id, choice);
-        if (!r.ok) toast(t(r.reason), 'error');
-        else this.decisionDialog.close();
-      },
-      autoAccept: () => this.autoAccept,
-      setAutoAccept: (on) => {
-        this.autoAccept = on;
-        localStorage.setItem(AUTO_ACCEPT_KEY, on ? '1' : '0');
-      },
-    });
-
     this.tutorial = new Tutorial(uiRoot, { hint: (p) => this.nav.setHint(p) });
     this.perf = new PerfMonitor(uiRoot, () => this.lowerQuality());
 
@@ -426,7 +424,7 @@ export class App {
   }
 
   private get effectiveSpeed(): Speed {
-    if (!this.playing || this.gameMenu.isOpen || this.savePanel.isOpen || this.settingsPanel.isOpen || this.decisionDialog.isOpen) return 0;
+    if (!this.playing || this.gameMenu.isOpen || this.savePanel.isOpen || this.settingsPanel.isOpen) return 0;
     // Takas ekranı açıkken oyun durur (tüccar takas sırasında gitmesin).
     if ((this.openPanelId === 'trade' || this.economyPanel.isTradeOpen) && this.state.merchant) return 0;
     return this.speed;
@@ -499,13 +497,12 @@ export class App {
     // Yüklenen köyde zaten olan uyarılar oyunu durdurmasın.
     this.alertDay = -1;
     this.alerts = [];
-    this.festivalNotice.close();
+    this.notices.close();
     this.updateAlerts(true);
     this.mainMenu.close();
     this.gameMenu.close();
     this.savePanel.close();
     this.settingsPanel.close();
-    this.decisionDialog.close();
     document.body.classList.remove('in-menu');
   }
 
@@ -534,8 +531,7 @@ export class App {
     this.nav.setVisible(false);
     this.gameMenu.close();
     this.savePanel.close();
-    this.decisionDialog.close();
-    this.festivalNotice.close();
+    this.notices.close();
     this.state = createInitialState(randomSeed(), 'normal', MAP_SIZES[storedMapSize()]);
     this.renderer.setWorld(this.state);
     document.body.classList.add('in-menu');
@@ -554,7 +550,7 @@ export class App {
     const month = Math.floor(this.state.tick / TICKS_PER_MONTH);
     if (month !== this.lastStewardMonth) {
       this.lastStewardMonth = month;
-      runBot(this.state, 'reasonable', { manualFestivals: true });
+      runBot(this.state, 'reasonable', { manualDecisions: true });
     }
   }
 
@@ -643,6 +639,7 @@ export class App {
   /** Tek panel açık kalır. Telefonda panel açılınca bina kartı kapanır. */
   private openPanel(id: PanelId | null): void {
     if (!this.playing) id = null;
+    if (id === 'alerts') this.alertsPanel.showTab('active');
     if (id && this.placing) this.stopPlacing();
     this.openPanelId = id;
     this.tutorial?.notePanel(id);
@@ -673,29 +670,21 @@ export class App {
   }
 
   private updateBadge(): void {
-    const count = this.alerts.length + (this.festivalNotice.entry.hidden ? 0 : 1);
+    const count = this.alerts.length + this.notices.count;
     this.nav.setBadge(count, this.alerts.some(a => a.level === 'critical'));
   }
 
   private updateDecisions(): void {
-    // Şenlik haritada kalır. Kuyruktaki göçmen veya lord kararını engellemez.
-    const pending = this.state.decisions;
-    const hidden = this.festivalNotice.entry.hidden;
-    this.festivalNotice.update(this.state, pending.find(d => d.kind === 'festival'));
-    if (hidden !== this.festivalNotice.entry.hidden) this.updateBadge();
-    const d = pending.find(item => item.kind !== 'festival');
-    if (!d) {
-      if (this.decisionDialog.isOpen) this.decisionDialog.close();
-      return;
+    const previous = this.notices.count;
+    if (this.autoAccept && this.state.decisions.length) {
+      const d = this.state.decisions.find(item => item.kind === 'migrants' && !item.plague);
+      if (d?.kind === 'migrants') {
+        resolveDecision(this.state, d.id, 'accept');
+        toast(t('log.migrants.accepted', { people: d.families.reduce((s, f) => s + f.members.length, 0) }));
+      }
     }
-    if (this.decisionDialog.currentId === d.id) return;
-    if (d.kind === 'migrants' && !d.plague && this.autoAccept) {
-      resolveDecision(this.state, d.id, 'accept');
-      toast(t('log.migrants.accepted', { people: d.families.reduce((s, f) => s + f.members.length, 0) }));
-      return;
-    }
-    this.stopPlacing();
-    this.decisionDialog.show(this.state, d);
+    this.notices.update(this.state);
+    if (previous !== this.notices.count) this.updateBadge();
   }
 
   // ---------- Seçim ve yerleştirme ----------

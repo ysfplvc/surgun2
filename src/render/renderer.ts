@@ -12,6 +12,7 @@ import { BuildingsView } from './buildings-view';
 import { IsoCamera } from './camera';
 import { CitizensView } from './citizens-view';
 import { halfMap, tileToWorldX, tileToWorldZ, worldToTile } from './coords';
+import { FeastView } from './feast-view';
 import { EffectsView, weatherFor, type Weather } from './effects';
 import { shared } from './kit';
 import { graphicsDetails, loadQuality, QUALITY_SETTINGS, type Quality } from './quality';
@@ -60,6 +61,7 @@ export class GameRenderer {
     citizens: CitizensView;
     animals: AnimalsView;
     effects: EffectsView;
+    feast: FeastView;
   } | null = null;
   private quality: Quality = loadQuality();
   private windEnabled = true;
@@ -145,6 +147,8 @@ export class GameRenderer {
         const w = this.world;
         this.scene.remove(w.terrain.group, w.buildings.group, w.citizens.group, w.animals.group, w.effects.group);
         w.terrain.dispose();
+        this.scene.remove(w.feast.group);
+        w.feast.dispose();
         w.effects.dispose();
         w.buildings.dispose();
         w.citizens.dispose();
@@ -155,9 +159,11 @@ export class GameRenderer {
       const citizens = new CitizensView(map,buildings);
       const animals = new AnimalsView();
       const effects = new EffectsView();
+      const feast = new FeastView();
+      this.scene.add(feast.group);
       this.scene.add(terrain.group, buildings.group, citizens.group, animals.group, effects.group);
       this.lightSeason = null;
-      this.world = { map, terrain, buildings, citizens, animals, effects };
+      this.world = { map, terrain, buildings, citizens, animals, effects, feast };
       this.setQuality(this.quality);
     }
     this.isoCamera.lookAt(tileToWorldX(map.start.x), tileToWorldZ(map.start.y));
@@ -230,6 +236,7 @@ export class GameRenderer {
     w.terrain.sync(state, w.buildings.waterContacts,this.weather==='rain',dt*speed);
     w.buildings.animate(dt, speed);
     this.isoCamera.update(dt);
+    w.feast.update(state,this.quality,this.isoCamera.zoomHeight,dt*speed);
     w.citizens.update(state,dt,speed,this.isoCamera.camera,this.container.clientHeight);
     w.animals.update(state,dt,speed,w.citizens.visibleAgents(true),this.isoCamera.camera,this.quality);
     w.terrain.cull(this.isoCamera.camera);

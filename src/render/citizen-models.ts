@@ -677,6 +677,12 @@ export function citizenModels() {
     boot: boot(),
     gaiter: tinted([part(cylinder, LEATHER_DARK, [0.051, 0.072, 0.051], [0, 0.025, 0])]),
     tools: tools(),
+    drum: tinted([
+      part(cylinder, WOOD, [0.156, 0.12, 0.156], [0.154, 0.325, 0]),
+      part(cylinder, 0xeac88e, [0.16, 0.014, 0.16], [0.154, 0.388, 0]),
+      part(cylinder, LEATHER_DARK, [0.162, 0.018, 0.162], [0.154, 0.276, 0]),
+      part(cylinder, LEATHER_DARK, [0.162, 0.014, 0.162], [0.154, 0.374, 0]),
+    ]),
     carries: carries(),
     crate: tinted([
       part(GEO.box, WOOD, [0.165, 0.145, 0.186], [0.151, 0.297, 0]),

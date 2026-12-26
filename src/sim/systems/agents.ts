@@ -37,6 +37,7 @@ import {
 } from '../../data/agents';
 import { BUILDINGS, type BuildingType } from '../../data/buildings';
 import { TICKS_PER_DAY } from '../../data/calendar';
+import { FEASTS, PLACES } from '../festivals';
 import { JOBS } from '../../data/jobs';
 import { CROPS, HARVEST_WORK_PER_TILE } from '../../data/crops';
 import { ANIMALS } from '../../data/livestock';
@@ -534,7 +535,8 @@ function nextLeg(state: GameState, c: Citizen, a: Agent): void {
   if (cost === null) {
     // Ulaşılamıyor (ör. nehrin öte yakası): olduğu yerde kalır.
     // İş başında sayılmaz (place = null).
-    if (leg.kind === 'site') {
+    if (leg.kind === 'site' || leg.festivalSlot !== undefined) {
+      delete leg.festivalSlot;
       // Yol yoksa şantiye yerine durduğu karoda çekiç sallamasın.
       leg.kind = 'idle';
       leg.act = null;
@@ -553,6 +555,9 @@ function nextLeg(state: GameState, c: Citizen, a: Agent): void {
   a.depart = state.tick;
   a.arrive = state.tick + Math.ceil(cost / speed);
   a.until = a.arrive + Math.max(1, leg.stay);
+  if (leg.festivalSlot !== undefined && state.events.feast) {
+    a.until = Math.max(a.arrive + 1, Math.min(a.until, state.events.feast.until));
+  }
 }
 
 /**
@@ -603,6 +608,28 @@ function leg(
   return l;
 }
 
+/** Davet bir sonraki boş görevde alınır. Hedef açık meydan karosudur, kapı ve A* kuralları aynıdır. */
+function joinFeast(state: GameState, c: Citizen, a: Agent): AgentLeg | null {
+  const feast = state.events.feast;
+  if (!feast || feast.until <= state.tick + TICKS_PER_DAY || c.illness || c.nourishment < STARVING_THRESHOLD) return null;
+  const slot = feast.guests.length;
+  if (slot >= FEASTS[feast.size].seats || feast.guests.includes(c.id)) return null;
+  const square = state.buildings.find(b => b.type === 'town_square' && b.complete);
+  if (!square) return null;
+  const [dx, dy] = PLACES[slot]!;
+  const to = { x: square.x + Math.floor(2 + dx), y: square.y + Math.floor(2 + dy), b: null };
+  const { map, grids } = layout(state);
+  if (!isWalkable(map, grids, to.x, to.y)) return null;
+  const from = anchor(state, a.from);
+  const path = walkRoute(state, from, to);
+  if (!path || state.tick + (path.cost + octile(from, a.from)) / WALK_TILES_PER_TICK + TICKS_PER_DAY >= feast.until) return null;
+  feast.guests.push(c.id);
+  // Çalışanlar kısa bir ziyaretten sonra vardiyaya döner, çocuklar ve yaşlılar daha uzun kalır.
+  const age = ageOf(state, c);
+  const days = age < AGE_WORK || age >= AGE_ELDER ? 6 + slot % 3 : 2 + slot % 2;
+  return { ...leg('square', to, days * TICKS_PER_DAY), festivalSlot: slot };
+}
+
 function plan(state: GameState, c: Citizen, a: Agent): AgentLeg[] {
   const ctx = context(state);
   // Elinde yük kaldıysa önce onu götürür (şantiyeye, depoya ya da atölyeye).
@@ -651,6 +678,8 @@ function plan(state: GameState, c: Citizen, a: Agent): AgentLeg[] {
   // yardım edemiyorsa (hasta) evin çevresinde oynar.
   const helper = age < AGE_WORK && canHelp(state, c);
   if (age < AGE_WORK && !helper) {
+    const visit = !tired && joinFeast(state, c, a);
+    if (visit) return [visit];
     const school = c.inSchool ? nearestSchool(state, home) : null;
     if (school) {
       return [
@@ -670,6 +699,10 @@ function plan(state: GameState, c: Citizen, a: Agent): AgentLeg[] {
   // Eskiyen giysi ya da alet: pazardan ya da depodan yenisini alır (M10).
   const shopping = shopTrip(state, c, a, home);
   if (shopping) return shopping;
+  if (!tired && (!job || BUILDINGS[job.type].category !== 'food')) {
+    const visit = joinFeast(state, c, a);
+    if (visit) return [visit];
+  }
   if (job && job.complete && able) {
     if (tired) return goRest();
     if (job.field) {
@@ -1895,6 +1928,7 @@ export function agentActivity(state: GameState, c: Citizen): { key: string; plac
   const b = l.place !== null ? state.buildings.find((x) => x.id === l.place) : undefined;
   const place = b ? BUILDINGS[b.type].nameKey : undefined;
   if (state.tick < a.arrive) return { key: l.carry ? `activity.carry.${l.carry}` : `activity.go.${l.kind}`, place };
+  if (l.festivalSlot !== undefined) return { key: l.festivalSlot === 0 ? 'activity.drum' : 'activity.dance' };
   if (l.hide && l.kind === 'healer') return { key: 'activity.stay.healer' };
   if (l.hide) return { key: l.kind === 'home' ? 'activity.atHome' : 'activity.indoors', place };
   if (l.act) return { key: `activity.act.${l.act}`, place };

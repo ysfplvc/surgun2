@@ -98,7 +98,8 @@ export class GameAudio {
     const e = this.engine;
     if (!e.ready) return;
     const season = state ? dateFromTick(state.tick).season : 'summer';
-    this.music.update(e, season);
+    const feast = state?.events.feast;
+    this.music.update(e, season, state && feast && feast.until > state.tick ? feast.kind : null);
     if (!state) return;
     const now = e.now;
     const closeness = clamp01((90 - view.zoom) / 75); // 1 = en yakın

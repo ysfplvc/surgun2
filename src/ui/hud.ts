@@ -21,6 +21,7 @@ export interface HudActions {
   openEconomyStocks(group: 'food' | 'materials' | 'goods'): void;
   openTrade(): void;
   openAlerts(): void;
+  openCalendar(): void;
 }
 
 const SEASON_ORDER = ['spring', 'summer', 'autumn', 'winter'] as const;
@@ -72,7 +73,7 @@ export class Hud {
   constructor(root: HTMLElement, private readonly actions: HudActions) {
     const top = el('div', 'hud-top-left');
     top.append(this.treasury, this.supplies, this.villagers, this.tier);
-    const seasonBox = el('div', 'season-cluster');
+    const seasonBox = button('', actions.openCalendar, 'season-cluster', t('calendar.title'));
     const dateBadge = el('div', 'hud-strip date-pill');
     dateBadge.append(this.year, el('span', 'sep', '•'), this.date);
     seasonBox.append(dateBadge, this.wheel.wrap);

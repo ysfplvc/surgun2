@@ -1,3 +1,5 @@
+import { calendarPages } from './village-calendar';
+import { TICKS_PER_DAY } from '../data/calendar';
 import { t } from '../i18n';
 import { dateFromTick, monthDef } from '../sim/calendar';
 import type { Alert } from '../sim/forecast';
@@ -6,10 +8,10 @@ import { button, el } from './dom';
 import { svgIcon } from './icons';
 import { Panel, segmented } from './panel';
 
-export type AlertsTab = 'active' | 'log';
+export type AlertsTab = 'active' | 'log' | 'calendar';
 
 export interface AlertsPanelActions {
-  festivalEntry: HTMLButtonElement;
+  entries: HTMLElement;
   toggleAutoPause(): void;
   autoPause(): boolean;
   close(): void;
@@ -35,6 +37,7 @@ export class AlertsPanel extends Panel {
   private filter: Filter = 'all';
   private alerts: readonly Alert[] = [];
   private readonly autoPauseBtn: HTMLButtonElement;
+  private readonly traditions = el('div','traditions');
   private readonly tabs = el('div');
   private readonly content = el('div');
 
@@ -44,7 +47,7 @@ export class AlertsPanel extends Panel {
       actions.toggleAutoPause();
       this.invalidate();
     }, 'btn btn-lg btn-wide');
-    this.index.append(this.tabs, actions.festivalEntry);
+    this.index.append(this.tabs, actions.entries, this.traditions);
     this.body.append(this.content);
   }
 
@@ -59,15 +62,17 @@ export class AlertsPanel extends Panel {
   }
 
   protected override key(state: GameState): string {
+    if (this.tab === 'calendar') return 'calendar/' + Math.floor(state.tick/TICKS_PER_DAY) + '/' + state.stats.festivals;
     const last = state.log[state.log.length - 1];
     const alerts = this.alerts.map((a) => `${a.key}${JSON.stringify(a.params ?? {})}`).join(';');
-    return `${this.tab}|${this.filter}|${last?.tick}|${state.log.length}|${alerts}|${this.actions.autoPause()}|${this.actions.festivalEntry.hidden}`;
+    return `${this.tab}|${this.filter}|${last?.tick}|${state.log.length}|${alerts}|${this.actions.autoPause()}|${this.actions.entries.childElementCount}`;
   }
 
   protected render(state: GameState): void {
     const seg = segmented<AlertsTab>(
       [
         { id: 'active', label: t('alerts.tab.active') },
+        { id: 'calendar', label: t('calendar.tab') },
         { id: 'log', label: t('alerts.tab.log') },
       ],
       this.tab,
@@ -80,9 +85,16 @@ export class AlertsPanel extends Panel {
     seg.classList.add('tabs-nowrap');
     this.tabs.replaceChildren(seg);
 
+    const calendar = this.tab === 'calendar';
+    this.actions.entries.hidden = this.tab !== 'active';
+    this.traditions.hidden = !calendar;
+    if (calendar) {
+      calendarPages(state, this.traditions, this.content);
+      return;
+    }
     if (this.tab === 'active') {
       const active = el('div', 'alert-list');
-      if (this.alerts.length === 0 && this.actions.festivalEntry.hidden) {
+      if (this.alerts.length === 0 && !this.actions.entries.childElementCount) {
         const ok = el('div', 'alert-row ok icon-row');
         ok.append(svgIcon('check', 'ui-svg inline-svg'), el('span', '', t('alerts.none')));
         active.append(ok);

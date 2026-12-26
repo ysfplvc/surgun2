@@ -348,3 +348,27 @@ it('eski sebze hasadı kaldığı yerden biter ve depoya girmeyen ürün yığı
   expect(s.resources.vegetable).toBe(stock);
   expect(b.pile!.vegetable).toBeCloseTo(56*yieldPerTile(s,b));
 });
+
+it('şenlik hedefi bir duvarın arkasındaysa konuk kapalı alandan çıkamaz', () => {
+  const s = createInitialState(17), map = getMap(s);
+  const { x, y } = map.start;
+  const square = s.buildings.find(b => b.type === 'town_square')!;
+  s.buildings = [square];
+  square.x = x + 5;
+  square.y = y;
+  s.layoutVersion++;
+  for (const [dx, dy] of [[-2,-3],[-2,1],[-3,-1],[1,-1]] as const)
+    createBuilding(s,'house',true,{ x:x+dx,y:y+dy,w:dy===-3||dy===1?4:2,h:2,rot:0 });
+  const c = s.citizens[0]!;
+  s.citizens = [c];
+  s.events.feast = { kind:'harvest',size:'normal',until:300,guests:[c.id],joy:12 };
+  c.agent = {from:{x,y,b:null}, depart:0, arrive:15, until:220, queue:[], n:1,
+    leg:{to:{x:x+6,y,b:null},kind:'square',festivalSlot:0,act:null,place:null,stay:205,carry:null,hide:false}};
+  const v = new CitizensView(map);
+  for(let i=0;i<130;i++) {
+    s.tick=i;
+    v.update(s,0.1,1);
+    expect(v.positionOf(c.id)!.x+mapSize()/2).toBeLessThan(x+1);
+  }
+  v.dispose();
+});
